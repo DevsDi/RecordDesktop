@@ -15,13 +15,6 @@
           />
         </div>
 
-        <!-- 预设摘要信息 -->
-        <div class="preset-summary">
-          <n-text depth="3" style="font-size: 13px">
-            {{ settingsStore.audioPresetSummaryText }}
-          </n-text>
-        </div>
-
         <!-- 预设描述 -->
         <div class="preset-description">
           <n-text depth="3" style="font-size: 12px">
