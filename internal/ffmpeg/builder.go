@@ -101,26 +101,6 @@ type RecordingConfig struct {
 	AudioChannels   int // 音频声道数（默认2）
 }
 
-// NewRecordingConfig 创建默认录制配置
-func NewRecordingConfig(outputPath string, format OutputFormat) *RecordingConfig {
-	return &RecordingConfig{
-		ScreenWidth:      1920,
-		ScreenHeight:     1080,
-		FPS:              30,
-		Format:           format,
-		OutputPath:       outputPath,
-		VideoBitrate:     "3000k",
-		AudioBitrate:     "128k",
-		Preset:           "veryfast",
-		CRF:              23,
-		RecordAudio:      true,
-		VideoEncoder:     "libx264",
-		AudioEncoder:     "aac",
-		AudioSampleRate:  44100,
-		AudioChannels:    2,
-	}
-}
-
 // ToFormatConfig 转换为FormatConfig
 // P13修复：从RecordingConfig读取编码器设置，不再硬编码libx264
 func (c *RecordingConfig) ToFormatConfig() *FormatConfig {

@@ -255,12 +255,7 @@ func (m *OutputManager) DeleteRecording(filePath string) error {
 	// 获取文件的真实路径（解析符号链接）
 	realFilePath, err := filepath.EvalSymlinks(filePath)
 	if err != nil {
-		// 如果解析符号链接失败（如路径不存在），回退到使用绝对路径
-		absFilePath, err := filepath.Abs(filePath)
-		if err != nil {
-			return fmt.Errorf("获取文件绝对路径失败: %w", err)
-		}
-		realFilePath = absFilePath
+		return fmt.Errorf("无法解析文件路径（可能是无效的符号链接）: %w", err)
 	}
 
 	// 确保文件在输出目录内（使用真实路径比较，防止符号链接绕过）

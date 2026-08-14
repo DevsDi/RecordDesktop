@@ -18,9 +18,9 @@ func sanitizeWindowTitle(title string) string {
 	return strings.TrimSpace(sanitized)
 }
 
-// sanitizeDeviceName 清理音频设备名称中的特殊字符，防止FFmpeg dshow命令注入
+// SanitizeDeviceName 清理音频设备名称中的特殊字符，防止FFmpeg dshow命令注入
 // 设备名称中可能包含括号、引号等特殊字符，需要确保这些字符不会被解释为命令分隔符
-func sanitizeDeviceName(name string) string {
+func SanitizeDeviceName(name string) string {
 	// 移除可能导致命令注入的危险字符，保留设备名称中常见的安全字符（括号、连字符、空格等）
 	dangerousChars := regexp.MustCompile(`[;&|` + "`" + `$#!<>"'\\~]`)
 	sanitized := dangerousChars.ReplaceAllString(name, "")

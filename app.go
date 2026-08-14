@@ -10,6 +10,7 @@ import (
 	"runtime"
 
 	"RecordDesktop/internal/capture"
+	"RecordDesktop/internal/constants"
 	"RecordDesktop/internal/ffmpeg"
 	"RecordDesktop/internal/hotkey"
 	"RecordDesktop/internal/recording"
@@ -17,6 +18,13 @@ import (
 
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
+
+// HotkeyErrorInfo 热键注册错误信息（E-05修复：支持前端查询启动时热键注册失败状态）
+type HotkeyErrorInfo struct {
+	Action string `json:"action"` // 热键动作名称（如 "startStop"）
+	Hotkey string `json:"hotkey"` // 热键字符串（如 "F9"）
+	Error  string `json:"error"`  // 错误描述信息
+}
 
 // RecordingRequest 录制请求参数（前端传递设备选择和录制参数）
 type RecordingRequest struct {
@@ -50,6 +58,7 @@ type App struct {
 	ffmpegDetector   *ffmpeg.Detector               // 编码器检测服务
 	recordingSvc     *recording.RecordingEventService // 录制服务
 	deviceEnumerator *capture.DeviceEnumerator      // 设备枚举器（P6）
+	hotkeyErrors     []HotkeyErrorInfo              // E-05: 热键注册失败记录（启动时暂存，前端查询后清除）
 }
 
 // NewApp 创建应用实例，初始化所有服务
@@ -134,15 +143,33 @@ func (a *App) shutdown(ctx context.Context) {
 	log.Println("[应用] 应用已关闭")
 }
 
+// unregisterAllHotkeys 注销所有已注册的热键
+func (a *App) unregisterAllHotkeys() {
+	a.hotkeyManager.UnregisterHotkey(hotkey.ActionStartStop)
+	a.hotkeyManager.UnregisterHotkey(hotkey.ActionPauseResume)
+	a.hotkeyManager.UnregisterHotkey(hotkey.ActionScreenshot)
+	a.hotkeyManager.UnregisterHotkey(hotkey.ActionTogglePanel)
+}
+
 // loadAndRegisterHotkeys 从设置中加载热键配置并注册
 // P20: 热键注册失败时，通过事件通知前端显示友好提示
+// E-05: 同时存储错误到 hotkeyErrors，供前端启动后查询（解决事件丢失问题）
 func (a *App) loadAndRegisterHotkeys() {
 	hotkeySettings := a.settingsManager.GetHotkeySettings()
+
+	// 清空之前的错误记录
+	a.hotkeyErrors = nil
 
 	// 注册开始/停止录制热键
 	if hotkeySettings.StartStop != "" {
 		if err := a.hotkeyManager.RegisterHotkey(hotkeySettings.StartStop, hotkey.ActionStartStop, nil); err != nil {
 			log.Printf("[热键] 注册开始/停止热键失败: %v", err)
+			// E-05: 存储错误记录，供前端查询
+			a.hotkeyErrors = append(a.hotkeyErrors, HotkeyErrorInfo{
+				Action: string(hotkey.ActionStartStop),
+				Hotkey: hotkeySettings.StartStop,
+				Error:  fmt.Sprintf("注册热键 %s 失败: %v", hotkeySettings.StartStop, err),
+			})
 			// P20: 通过事件通知前端热键注册失败
 			a.recordingSvc.EmitHotkeyError(
 				string(hotkey.ActionStartStop),
@@ -156,6 +183,11 @@ func (a *App) loadAndRegisterHotkeys() {
 	if hotkeySettings.PauseResume != "" {
 		if err := a.hotkeyManager.RegisterHotkey(hotkeySettings.PauseResume, hotkey.ActionPauseResume, nil); err != nil {
 			log.Printf("[热键] 注册暂停/恢复热键失败: %v", err)
+			a.hotkeyErrors = append(a.hotkeyErrors, HotkeyErrorInfo{
+				Action: string(hotkey.ActionPauseResume),
+				Hotkey: hotkeySettings.PauseResume,
+				Error:  fmt.Sprintf("注册热键 %s 失败: %v", hotkeySettings.PauseResume, err),
+			})
 			a.recordingSvc.EmitHotkeyError(
 				string(hotkey.ActionPauseResume),
 				hotkeySettings.PauseResume,
@@ -168,6 +200,11 @@ func (a *App) loadAndRegisterHotkeys() {
 	if hotkeySettings.Screenshot != "" {
 		if err := a.hotkeyManager.RegisterHotkey(hotkeySettings.Screenshot, hotkey.ActionScreenshot, nil); err != nil {
 			log.Printf("[热键] 注册截图热键失败: %v", err)
+			a.hotkeyErrors = append(a.hotkeyErrors, HotkeyErrorInfo{
+				Action: string(hotkey.ActionScreenshot),
+				Hotkey: hotkeySettings.Screenshot,
+				Error:  fmt.Sprintf("注册热键 %s 失败: %v", hotkeySettings.Screenshot, err),
+			})
 			a.recordingSvc.EmitHotkeyError(
 				string(hotkey.ActionScreenshot),
 				hotkeySettings.Screenshot,
@@ -180,6 +217,11 @@ func (a *App) loadAndRegisterHotkeys() {
 	if hotkeySettings.TogglePanel != "" {
 		if err := a.hotkeyManager.RegisterHotkey(hotkeySettings.TogglePanel, hotkey.ActionTogglePanel, nil); err != nil {
 			log.Printf("[热键] 注册面板热键失败: %v", err)
+			a.hotkeyErrors = append(a.hotkeyErrors, HotkeyErrorInfo{
+				Action: string(hotkey.ActionTogglePanel),
+				Hotkey: hotkeySettings.TogglePanel,
+				Error:  fmt.Sprintf("注册热键 %s 失败: %v", hotkeySettings.TogglePanel, err),
+			})
 			a.recordingSvc.EmitHotkeyError(
 				string(hotkey.ActionTogglePanel),
 				hotkeySettings.TogglePanel,
@@ -202,13 +244,13 @@ func (a *App) handleHotkeyAction(action hotkey.HotkeyAction) {
 			// 开始录制（使用设置中的默认配置，不指定设备使用默认设备）
 			recordingSettings := a.settingsManager.GetRecordingSettings()
 			outputSettings := a.settingsManager.GetOutputSettings()
-			format := "mp4"
+			format := constants.DefaultFormat
 			if outputSettings.Format != "" {
 				format = outputSettings.Format
 			}
 			fps := recordingSettings.FrameRate
 			if fps <= 0 {
-				fps = 30
+				fps = constants.DefaultFPS
 			}
 			req := RecordingRequest{
 				FPS:         fps,
@@ -298,10 +340,7 @@ func (a *App) GetHotkeySettings() settings.HotkeySettings {
 // UpdateHotkeySettings 更新热键设置（会自动重新注册热键）
 func (a *App) UpdateHotkeySettings(hotkeySettings settings.HotkeySettings) error {
 	// 先注销所有热键
-	a.hotkeyManager.UnregisterHotkey(hotkey.ActionStartStop)
-	a.hotkeyManager.UnregisterHotkey(hotkey.ActionPauseResume)
-	a.hotkeyManager.UnregisterHotkey(hotkey.ActionScreenshot)
-	a.hotkeyManager.UnregisterHotkey(hotkey.ActionTogglePanel)
+	a.unregisterAllHotkeys()
 
 	// 更新设置
 	if err := a.settingsManager.UpdateHotkeySettings(hotkeySettings); err != nil {
@@ -337,10 +376,7 @@ func (a *App) UpdateOutputSettings(output settings.OutputSettings) error {
 // ResetSettingsToDefault 恢复默认设置
 func (a *App) ResetSettingsToDefault() error {
 	// 先注销所有热键
-	a.hotkeyManager.UnregisterHotkey(hotkey.ActionStartStop)
-	a.hotkeyManager.UnregisterHotkey(hotkey.ActionPauseResume)
-	a.hotkeyManager.UnregisterHotkey(hotkey.ActionScreenshot)
-	a.hotkeyManager.UnregisterHotkey(hotkey.ActionTogglePanel)
+	a.unregisterAllHotkeys()
 
 	// 恢复默认设置
 	if err := a.settingsManager.ResetToDefault(); err != nil {
@@ -361,10 +397,7 @@ func (a *App) GetSettingsJSON() (string, error) {
 // UpdateSettingsFromJSON 从JSON字符串更新设置
 func (a *App) UpdateSettingsFromJSON(jsonStr string) error {
 	// 先注销所有热键
-	a.hotkeyManager.UnregisterHotkey(hotkey.ActionStartStop)
-	a.hotkeyManager.UnregisterHotkey(hotkey.ActionPauseResume)
-	a.hotkeyManager.UnregisterHotkey(hotkey.ActionScreenshot)
-	a.hotkeyManager.UnregisterHotkey(hotkey.ActionTogglePanel)
+	a.unregisterAllHotkeys()
 
 	// 更新设置
 	if err := a.settingsManager.UpdateSettingsFromJSON(jsonStr); err != nil {
@@ -492,6 +525,24 @@ func (a *App) UpdateSingleHotkey(action string, hotkeyStr string) error {
 	return a.hotkeyManager.UpdateHotkey(hotkey.HotkeyAction(action), hotkeyStr)
 }
 
+// GetHotkeyRegistrationErrors 获取热键注册失败列表（E-05修复）
+// 解决启动时热键注册失败事件可能丢失的问题：
+// startup() 中调用 loadAndRegisterHotkeys() 时前端尚未挂载，
+// 事件可能丢失，因此将错误暂存供前端挂载后主动查询。
+// 返回: 热键注册错误列表，无错误时返回空数组
+func (a *App) GetHotkeyRegistrationErrors() []HotkeyErrorInfo {
+	if a.hotkeyErrors == nil {
+		return []HotkeyErrorInfo{}
+	}
+	return a.hotkeyErrors
+}
+
+// ClearHotkeyRegistrationErrors 清除热键注册失败记录（E-05修复）
+// 前端查询并展示后调用，避免重复提示
+func (a *App) ClearHotkeyRegistrationErrors() {
+	a.hotkeyErrors = nil
+}
+
 // ============================================================
 // 截图服务相关API - 供前端调用
 // ============================================================
@@ -593,7 +644,7 @@ func (a *App) StartRecording(req RecordingRequest) error {
 		if outputSettings.Format != "" {
 			format = outputSettings.Format
 		} else {
-			format = "mp4"
+			format = constants.DefaultFormat
 		}
 	}
 	if !ffmpeg.IsSupportedFormat(format) {
@@ -624,20 +675,20 @@ func (a *App) StartRecording(req RecordingRequest) error {
 		fps = recordingSettings.FrameRate
 	}
 	if fps <= 0 {
-		fps = 30 // 最终默认值
+		fps = constants.DefaultFPS // 最终默认值
 	}
 
 	// P13修复：从设置中读取编码器，不再硬编码libx264
 	videoEncoder := videoSettings.Encoder
 	if videoEncoder == "" {
-		videoEncoder = "libx264"
+		videoEncoder = constants.DefaultVideoEncoder
 	}
 
 	// 尝试解析编码器并处理GPU降级（P16）
 	resolvedEncoder, err := a.ResolveEncoderWithFallback(videoEncoder)
 	if err != nil {
-		log.Printf("[录制] 编码器解析失败: %v，使用默认编码器libx264", err)
-		resolvedEncoder = "libx264"
+		log.Printf("[录制] 编码器解析失败: %v，使用默认编码器%s", err, constants.DefaultVideoEncoder)
+		resolvedEncoder = constants.DefaultVideoEncoder
 	}
 
 	// 捕获模式：优先使用请求参数，其次使用设置中的值
@@ -652,17 +703,17 @@ func (a *App) StartRecording(req RecordingRequest) error {
 	// P4修复：从设置中读取分辨率，不再硬编码1920x1080
 	screenWidth := videoSettings.Width
 	if screenWidth <= 0 {
-		screenWidth = 1920
+		screenWidth = constants.DefaultWidth
 	}
 	screenHeight := videoSettings.Height
 	if screenHeight <= 0 {
-		screenHeight = 1080
+		screenHeight = constants.DefaultHeight
 	}
 
 	// P4修复：从设置中读取视频码率
 	videoBitrate := videoSettings.Bitrate
 	if videoBitrate == "" {
-		videoBitrate = "3000k"
+		videoBitrate = constants.DefaultBitrate
 	}
 
 	// P4修复：从设置中读取编码预设
@@ -680,13 +731,13 @@ func (a *App) StartRecording(req RecordingRequest) error {
 	// P4修复：从设置中读取音频码率
 	audioBitrate := audioSettings.Bitrate
 	if audioBitrate == "" {
-		audioBitrate = "128k"
+		audioBitrate = constants.DefaultAudioBitrate
 	}
 
 	// 音频编码器
 	audioEncoder := audioSettings.Encoder
 	if audioEncoder == "" {
-		audioEncoder = "aac"
+		audioEncoder = constants.DefaultAudioEncoder
 	}
 
 	// 是否录制音频
@@ -848,7 +899,14 @@ func (a *App) OpenFile(filePath string) error {
 func (a *App) OpenFolder(filePath string) error {
 	log.Printf("[应用] 打开文件夹: %s", filePath)
 
-	dir := filepath.Dir(filePath)
+	// 判断传入的是文件路径还是目录路径
+	dir := filePath
+	info, err := os.Stat(filePath)
+	if err == nil && !info.IsDir() {
+		// 是文件路径，取父目录
+		dir = filepath.Dir(filePath)
+	}
+	// 如果是目录路径或路径不存在，直接使用传入的路径
 
 	// 检查目录是否存在
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
@@ -887,15 +945,20 @@ func (a *App) SelectFolder() (string, error) {
 }
 
 // GetCurrentOutputDir 获取当前输出目录
+// E-02修复：为错误添加日志记录，不再静默忽略
 func (a *App) GetCurrentOutputDir() string {
-	settings, _ := a.settingsManager.GetSettings()
-	if settings.Output.OutputDir != "" {
+	settings, err := a.settingsManager.GetSettings()
+	if err != nil {
+		log.Printf("[应用] 获取设置失败: %v，使用默认输出目录", err)
+	} else if settings.Output.OutputDir != "" {
 		return settings.Output.OutputDir
 	}
+
 	// 默认返回用户视频目录
-	videoDir, _ := os.UserHomeDir()
-	if videoDir != "" {
-		videoDir = filepath.Join(videoDir, "Videos", "RecordDesktop")
+	videoDir, err := os.UserHomeDir()
+	if err != nil {
+		log.Printf("[应用] 获取用户主目录失败: %v", err)
+		return ""
 	}
-	return videoDir
+	return filepath.Join(videoDir, "Videos", "RecordDesktop")
 }

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"RecordDesktop/internal/constants"
 	"RecordDesktop/internal/ffmpeg"
 )
 
@@ -146,6 +147,26 @@ func (s *Service) GetRecordingStateJSON() (string, error) {
 	return string(jsonData), nil
 }
 
+// ListRecordings 列出录制文件
+// E-03修复：通过Service层访问outputMgr，避免绕过Service层直接访问
+func (s *Service) ListRecordings() ([]*OutputFileInfo, error) {
+	s.mu.RLock()
+	outputMgr := s.outputMgr
+	s.mu.RUnlock()
+
+	return outputMgr.ListRecordings()
+}
+
+// DeleteRecording 删除录制文件
+// E-03修复：通过Service层访问outputMgr，避免绕过Service层直接访问
+func (s *Service) DeleteRecording(filePath string) error {
+	s.mu.RLock()
+	outputMgr := s.outputMgr
+	s.mu.RUnlock()
+
+	return outputMgr.DeleteRecording(filePath)
+}
+
 // StartRecording 开始录制
 // CO-01修复：在单次加锁内完成状态检查+状态更新，防止TOCTOU竞态
 // config: 录制配置
@@ -184,7 +205,7 @@ func (s *Service) StartRecording(config *ffmpeg.RecordingConfig) error {
 	// 检查磁盘空间是否充足（至少需要1GB）
 	availableSpace, err := getDiskFreeSpace(outputDir)
 	if err == nil {
-		if availableSpace < 1024*1024*1024 { // 1GB
+		if availableSpace < uint64(constants.MinDiskSpace) { // 1GB
 			s.mu.Lock()
 			s.state = StateIdle
 			s.mu.Unlock()
@@ -340,8 +361,12 @@ func (s *Service) onProcessStateChange(state ffmpeg.ProcessState) {
 		if s.state == StateRecording || s.state == StatePaused {
 			s.state = StateIdle
 			s.lastError = waitErr
+			// E-04修复: 清理outputPath和config，避免状态残留
+			s.outputPath = ""
+			s.outputPathOnStop = ""
+			s.config = nil
 		}
-	 errorCallback := s.onError
+		errorCallback := s.onError
 		s.mu.Unlock()
 
 		// 触发错误回调

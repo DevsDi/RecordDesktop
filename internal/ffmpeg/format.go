@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"RecordDesktop/internal/constants"
 )
 
 // OutputFormat 输出格式类型
@@ -43,24 +45,6 @@ type FormatConfig struct {
 	AudioChannels   int // 音频声道数（默认2）
 }
 
-// NewDefaultFormatConfig 创建默认格式配置
-func NewDefaultFormatConfig(format OutputFormat, outputPath string) *FormatConfig {
-	return &FormatConfig{
-		Format:          format,
-		OutputPath:      outputPath,
-		VideoCodec:      "libx264",
-		AudioCodec:      "aac",
-		VideoBitrate:    "3000k",
-		AudioBitrate:    "128k",
-		FPS:             30,
-		Resolution:      "1920x1080",
-		Preset:          "veryfast",
-		CRF:             23,
-		AudioSampleRate: 44100,
-		AudioChannels:   2,
-	}
-}
-
 // BuildFFmpegArgs 构建FFmpeg命令行参数
 func (c *FormatConfig) BuildFFmpegArgs() []string {
 	args := []string{
@@ -74,7 +58,7 @@ func (c *FormatConfig) BuildFFmpegArgs() []string {
 	// 不再硬编码默认设备"virtual-audio-capturer"，由调用方确保AudioDevice已设置
 	// 忽略无效的设备名（如"default"、"enabled"等非实际设备名）
 	if c.AudioDevice != "" && c.AudioDevice != "default" && c.AudioDevice != "enabled" {
-		sanitizedDevice := sanitizeDeviceName(c.AudioDevice)
+		sanitizedDevice := SanitizeDeviceName(c.AudioDevice)
 		args = append(args,
 			"-f", "dshow", // DirectShow音频捕获
 			"-i", fmt.Sprintf("audio=%s", sanitizedDevice),
@@ -98,11 +82,11 @@ func (c *FormatConfig) BuildFFmpegArgs() []string {
 	// CQ-11修复：音频编码参数 - 从配置读取采样率和声道数，不再硬编码44100/2
 	sampleRate := c.AudioSampleRate
 	if sampleRate <= 0 {
-		sampleRate = 44100
+		sampleRate = constants.DefaultAudioSampleRate
 	}
 	channels := c.AudioChannels
 	if channels <= 0 {
-		channels = 2
+		channels = constants.DefaultAudioChannels
 	}
 	args = append(args,
 		"-c:a", c.AudioCodec,
@@ -274,6 +258,9 @@ func IsSupportedFormat(format string) bool {
 }
 
 // getScreenResolution 获取屏幕分辨率（Windows API）
+// 注意：capture/screen.go 中的 GetScreenInfo() 有相同功能，
+// 但因 capture 包已导入 ffmpeg 包，此处不能导入 capture 包（会循环依赖），
+// 故保留此函数作为 ffmpeg 包内部使用。
 func getScreenResolution() (int, int) {
 	user32 := syscall.NewLazyDLL("user32.dll")
 	getSystemMetrics := user32.NewProc("GetSystemMetrics")

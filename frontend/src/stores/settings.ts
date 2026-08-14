@@ -99,7 +99,7 @@ export interface AudioPreset {
  * 分辨率预设映射表
  * 将分辨率标识转换为具体的宽高像素值
  */
-const resolutionMap: Record<string, { width: number; height: number }> = {
+export const resolutionMap: Record<string, { width: number; height: number }> = {
   '720p': { width: 1280, height: 720 },
   '1080p': { width: 1920, height: 1080 },
   '1440p': { width: 2560, height: 1440 },
@@ -212,8 +212,8 @@ export const useSettingsStore = defineStore('settings', () => {
 
   // 音频设置状态 - 与后端 settings.AudioSettings 结构完全一致
   const audioSettings = ref<BackendAudioSettings>({
-    systemAudioDevice: '',
-    microphoneDevice: '',
+    systemAudioDevice: 'default',
+    microphoneDevice: 'default',
     systemAudioVolume: 100,
     microphoneVolume: 80,
     encoder: 'aac',
@@ -277,12 +277,6 @@ export const useSettingsStore = defineStore('settings', () => {
 
   // 当前选择的音频预设标识（默认：高质量）
   const selectedAudioPreset = ref<string>('high-quality')
-
-  // 是否为自定义视频设置（用户修改高级参数后变为自定义）
-  const isCustomVideoSettings = ref(false)
-
-  // 是否为自定义音频设置（用户修改高级参数后变为自定义）
-  const isCustomAudioSettings = ref(false)
 
   // 是否正在录制
   const isRecording = ref(false)
@@ -350,19 +344,15 @@ export const useSettingsStore = defineStore('settings', () => {
 
   /**
    * 获取当前视频预设对象
-   * 如果是自定义设置则返回 null
    */
   const currentVideoPreset = computed<VideoPreset | null>(() => {
-    if (isCustomVideoSettings.value) return null
     return videoPresetOptions.find(p => p.value === selectedVideoPreset.value) || null
   })
 
   /**
    * 获取当前音频预设对象
-   * 如果是自定义设置则返回 null
    */
   const currentAudioPreset = computed<AudioPreset | null>(() => {
-    if (isCustomAudioSettings.value) return null
     return audioPresetOptions.find(p => p.value === selectedAudioPreset.value) || null
   })
 
@@ -371,12 +361,6 @@ export const useSettingsStore = defineStore('settings', () => {
    * 如 "1080p 60fps 15Mbps"
    */
   const videoPresetSummaryText = computed(() => {
-    if (isCustomVideoSettings.value) {
-      // 自定义设置时显示实际参数
-      const { width, height, bitrate, frameRate } = videoSettings.value
-      const bitrateMbps = parseInt(bitrate) / 1000
-      return `${width}x${height} ${frameRate}fps ${bitrateMbps}Mbps（自定义）`
-    }
     const preset = currentVideoPreset.value
     if (!preset) return '未知预设'
     const { resolution, frameRate, bitrate } = preset.settings
@@ -389,12 +373,6 @@ export const useSettingsStore = defineStore('settings', () => {
    * 如 "192kbps 48kHz 立体声"
    */
   const audioPresetSummaryText = computed(() => {
-    if (isCustomAudioSettings.value) {
-      // 自定义设置时显示实际参数
-      const { bitrate, sampleRate, channels } = audioSettings.value
-      const channelText = channels === 1 ? '单声道' : '立体声'
-      return `${bitrate} ${sampleRate / 1000}kHz ${channelText}（自定义）`
-    }
     const preset = currentAudioPreset.value
     if (!preset) return '未知预设'
     const { bitrate, sampleRate, channels } = preset.settings
@@ -511,7 +489,6 @@ export const useSettingsStore = defineStore('settings', () => {
 
     // 更新预设状态
     selectedVideoPreset.value = presetValue
-    isCustomVideoSettings.value = false
 
     // 应用预设参数到视频设置
     await updateVideoSettings({
@@ -540,7 +517,6 @@ export const useSettingsStore = defineStore('settings', () => {
 
     // 更新预设状态
     selectedAudioPreset.value = presetValue
-    isCustomAudioSettings.value = false
 
     // 应用预设参数到音频设置
     await updateAudioSettings({
@@ -550,20 +526,6 @@ export const useSettingsStore = defineStore('settings', () => {
     })
 
     console.log(`[预设] 已应用音频预设: ${preset.label}`)
-  }
-
-  /**
-   * 标记视频设置为自定义（用户手动修改高级参数时调用）
-   */
-  function markVideoAsCustom() {
-    isCustomVideoSettings.value = true
-  }
-
-  /**
-   * 标记音频设置为自定义（用户手动修改高级参数时调用）
-   */
-  function markAudioAsCustom() {
-    isCustomAudioSettings.value = true
   }
 
   // 更新视频设置并同步到后端
@@ -934,8 +896,8 @@ export const useSettingsStore = defineStore('settings', () => {
         pixelFormat: 'yuv420p'
       }
       audioSettings.value = {
-        systemAudioDevice: '',
-        microphoneDevice: '',
+        systemAudioDevice: 'default',
+        microphoneDevice: 'default',
         systemAudioVolume: 100,
         microphoneVolume: 80,
         encoder: 'aac',
@@ -974,8 +936,8 @@ export const useSettingsStore = defineStore('settings', () => {
   // 重置音频设置为默认值
   async function resetAudioSettings() {
     await updateAudioSettings({
-      systemAudioDevice: '',
-      microphoneDevice: '',
+      systemAudioDevice: 'default',
+      microphoneDevice: 'default',
       systemAudioVolume: 100,
       microphoneVolume: 80,
       encoder: 'aac',
@@ -1391,8 +1353,6 @@ export const useSettingsStore = defineStore('settings', () => {
     // 预设状态
     selectedVideoPreset,
     selectedAudioPreset,
-    isCustomVideoSettings,
-    isCustomAudioSettings,
 
     // 计算属性
     videoResolutionText,
@@ -1448,8 +1408,6 @@ export const useSettingsStore = defineStore('settings', () => {
     // 预设方法
     applyVideoPreset,
     applyAudioPreset,
-    markVideoAsCustom,
-    markAudioAsCustom,
 
     // 录制设置方法
     updateRecordingSettings,

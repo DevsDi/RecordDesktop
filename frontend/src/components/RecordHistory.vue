@@ -6,6 +6,7 @@
 import { ref, computed, h } from 'vue'
 import { NDataTable, NButton, NSpace, NEmpty } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
+import { formatFileSize, formatDuration } from '../utils/format'
 
 /** 录制文件数据接口 */
 interface RecordFile {
@@ -63,36 +64,6 @@ const paginatedData = computed(() => {
 
 /** 总条数 */
 const totalItems = computed(() => props.records.length)
-
-/**
- * 格式化文件时长
- * @param seconds 秒数
- * @returns 格式化后的时长字符串 HH:MM:SS
- */
-function formatDuration(seconds: number): string {
-  const h = Math.floor(seconds / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  const s = Math.floor(seconds % 60)
-  const parts: string[] = []
-  if (h > 0) parts.push(String(h).padStart(2, '0'))
-  parts.push(String(m).padStart(2, '0'))
-  parts.push(String(s).padStart(2, '0'))
-  return parts.join(':')
-}
-
-/**
- * 格式化文件大小
- * @param bytes 字节数
- * @returns 格式化后的文件大小字符串
- */
-function formatFileSize(bytes: number): string {
-  if (bytes === 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const k = 1024
-  const i = Math.floor(Math.log(bytes) / Math.log(k))
-  const size = (bytes / Math.pow(k, i)).toFixed(2)
-  return `${size} ${units[i]}`
-}
 
 /**
  * 格式化分辨率

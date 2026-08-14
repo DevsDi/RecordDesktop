@@ -295,6 +295,14 @@ func (p *FFmpegProcess) monitorProcess() {
 	p.waitOnce.Do(func() {
 		p.waitErr = cmd.Wait()
 		close(p.waitDone) // 通知所有等待方进程已退出
+
+		// 关闭 stderr 管道，使 readStderr goroutine 中的 pipe.Read() 退出阻塞
+		p.mu.Lock()
+		if p.stderrPipe != nil {
+			p.stderrPipe.Close()
+			p.stderrPipe = nil
+		}
+		p.mu.Unlock()
 	})
 
 	p.mu.RLock()
@@ -442,6 +450,14 @@ func (p *FFmpegProcess) ForceKill() error {
 	if stderrCancel != nil {
 		stderrCancel()
 	}
+
+	// 关闭 stderr 管道，防止 readStderr goroutine 泄漏
+	p.mu.Lock()
+	if p.stderrPipe != nil {
+		p.stderrPipe.Close()
+		p.stderrPipe = nil
+	}
+	p.mu.Unlock()
 
 	// 终止进程及其所有子进程
 	err := killProcessTree(pid)

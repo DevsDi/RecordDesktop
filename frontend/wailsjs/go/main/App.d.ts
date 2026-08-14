@@ -14,6 +14,8 @@ export function CheckHealth():Promise<main.HealthCheckResponse>;
 
 export function ClearEncoderCache():Promise<void>;
 
+export function ClearHotkeyRegistrationErrors():Promise<void>;
+
 export function DeleteRecording(arg1:string):Promise<void>;
 
 export function EnumerateAllDevices():Promise<capture.DeviceList>;
@@ -29,6 +31,8 @@ export function GetAvailableEncoders():Promise<Array<ffmpeg.EncoderInfo>>;
 export function GetCurrentOutputDir():Promise<string>;
 
 export function GetGeneralSettings():Promise<settings.GeneralSettings>;
+
+export function GetHotkeyRegistrationErrors():Promise<Array<main.HotkeyErrorInfo>>;
 
 export function GetHotkeySettings():Promise<settings.HotkeySettings>;
 

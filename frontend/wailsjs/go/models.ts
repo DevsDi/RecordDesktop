@@ -148,6 +148,22 @@ export namespace main {
 	        this.error = source["error"];
 	    }
 	}
+	export class HotkeyErrorInfo {
+	    action: string;
+	    hotkey: string;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HotkeyErrorInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.action = source["action"];
+	        this.hotkey = source["hotkey"];
+	        this.error = source["error"];
+	    }
+	}
 	export class RecordingRequest {
 	    fps: number;
 	    format: string;

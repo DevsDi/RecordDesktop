@@ -261,13 +261,15 @@ func (s *RecordingEventService) StopRecording() (*OutputFileInfo, error) {
 }
 
 // ListRecordings 列出录制文件
+// E-03修复：通过Service层访问，避免绕过Service层直接访问outputMgr
 func (s *RecordingEventService) ListRecordings() ([]*OutputFileInfo, error) {
-	return s.service.outputMgr.ListRecordings()
+	return s.service.ListRecordings()
 }
 
 // DeleteRecording 删除录制文件
+// E-03修复：通过Service层访问，避免绕过Service层直接访问outputMgr
 func (s *RecordingEventService) DeleteRecording(filePath string) error {
-	return s.service.outputMgr.DeleteRecording(filePath)
+	return s.service.DeleteRecording(filePath)
 }
 
 // onStateChange 状态变更回调

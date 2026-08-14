@@ -72,26 +72,6 @@ type FFmpegCommand struct {
 	duration    int    // 录制时长（秒），0表示不限制
 }
 
-// NewFFmpegCommand 创建新的FFmpeg命令构建器
-func NewFFmpegCommand() *FFmpegCommand {
-	return &FFmpegCommand{
-		inputSource:   "desktop",
-		captureMode:   CaptureFullScreen,
-		videoEncoder:  EncoderH264,
-		audioEncoder:  "aac",
-		pixelFormat:   "yuv420p",
-		frameRate:     30,
-		bitRate:       "3000k",
-		outputPath:    "output.mp4",
-		format:        FormatMP4,
-		preset:        "medium",
-		crf:           23,
-		threads:       0, // 0表示自动
-		audioSample:   44100,
-		audioBitrate:  "128k",
-	}
-}
-
 // SetCaptureMode 设置捕获模式
 func (c *FFmpegCommand) SetCaptureMode(mode CaptureMode) *FFmpegCommand {
 	c.captureMode = mode

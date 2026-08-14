@@ -18,6 +18,10 @@ export function ClearEncoderCache() {
   return window['go']['main']['App']['ClearEncoderCache']();
 }
 
+export function ClearHotkeyRegistrationErrors() {
+  return window['go']['main']['App']['ClearHotkeyRegistrationErrors']();
+}
+
 export function DeleteRecording(arg1) {
   return window['go']['main']['App']['DeleteRecording'](arg1);
 }
@@ -48,6 +52,10 @@ export function GetCurrentOutputDir() {
 
 export function GetGeneralSettings() {
   return window['go']['main']['App']['GetGeneralSettings']();
+}
+
+export function GetHotkeyRegistrationErrors() {
+  return window['go']['main']['App']['GetHotkeyRegistrationErrors']();
 }
 
 export function GetHotkeySettings() {

@@ -9,16 +9,10 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-)
+	"time"
 
-// sanitizeDeviceName 清理音频设备名称中的特殊字符，防止FFmpeg dshow命令注入
-// SE-03修复：设备名称拼接到 audio=%s 前必须清理
-func sanitizeDeviceName(name string) string {
-	// 移除可能导致命令注入的危险字符，保留设备名称中常见的安全字符（括号、连字符、空格等）
-	dangerousChars := regexp.MustCompile(`[;&|` + "`" + `$#!<>"'\\~]`)
-	sanitized := dangerousChars.ReplaceAllString(name, "")
-	return strings.TrimSpace(sanitized)
-}
+	"RecordDesktop/internal/ffmpeg"
+)
 
 // AudioCaptureType 音频捕获类型
 type AudioCaptureType string
@@ -62,6 +56,8 @@ type AudioCaptureSession struct {
 	running   bool
 	errChan   chan error
 	stdinPipe io.WriteCloser // stdin管道，用于发送'q'命令停止FFmpeg
+	waitDone  chan struct{}   // cmd.Wait() 完成信号
+	waitErr   error          // cmd.Wait() 返回的错误
 }
 
 // AudioCapture 音频捕获管理器
@@ -274,6 +270,7 @@ func validateAudioConfig(config AudioCaptureConfig) error {
 func (s *AudioCaptureSession) start() error {
 	s.mu.Lock()
 	s.running = true
+	s.waitDone = make(chan struct{})
 	s.mu.Unlock()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -304,6 +301,8 @@ func (s *AudioCaptureSession) start() error {
 	// 等待进程结束
 	go func() {
 		err := s.cmd.Wait()
+		s.waitErr = err
+		close(s.waitDone) // 通知等待方进程已退出
 		s.mu.Lock()
 		s.running = false
 		s.mu.Unlock()
@@ -317,11 +316,12 @@ func (s *AudioCaptureSession) start() error {
 
 // stop 停止FFmpeg音频捕获进程
 // BUG-01修复：Windows下不支持os.Interrupt，使用stdin发送'q'命令让FFmpeg优雅退出
+// 修复：发送停止信号后等待进程实际退出，超时则强制Kill
 func (s *AudioCaptureSession) stop() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	if !s.running {
+		s.mu.Unlock()
 		return nil
 	}
 
@@ -329,7 +329,7 @@ func (s *AudioCaptureSession) stop() error {
 		s.cancel()
 	}
 
-	// 等待进程退出
+	// 发送停止信号
 	if s.cmd != nil && s.cmd.Process != nil {
 		// 优先通过stdin发送'q'命令，让FFmpeg完成当前帧写入后优雅退出
 		if s.stdinPipe != nil {
@@ -349,8 +349,24 @@ func (s *AudioCaptureSession) stop() error {
 	}
 
 	s.running = false
-	log.Printf("[音频捕获] 已停止捕获会话")
-	return nil
+	s.mu.Unlock()
+
+	// 等待进程退出，最多等待5秒
+	select {
+	case <-s.waitDone:
+		// 进程已正常退出
+		log.Printf("[音频捕获] 已停止捕获会话")
+		return nil
+	case <-time.After(5 * time.Second):
+		// 超时，强制Kill进程
+		log.Printf("[音频捕获] 等待进程退出超时，强制Kill")
+		if s.cmd != nil && s.cmd.Process != nil {
+			s.cmd.Process.Kill()
+		}
+		<-s.waitDone
+		log.Printf("[音频捕获] 已停止捕获会话（强制终止）")
+		return nil
+	}
 }
 
 // buildFFmpegArgs 构建FFmpeg命令行参数
@@ -390,7 +406,7 @@ func (s *AudioCaptureSession) buildSystemAudioArgs(args []string) []string {
 	config := s.config
 
 	// SE-03修复：清理设备名称
-	sanitizedDevice := sanitizeDeviceName(config.SystemDevice)
+	sanitizedDevice := ffmpeg.SanitizeDeviceName(config.SystemDevice)
 
 	// 输入参数：使用 dshow 捕获系统音频
 	args = append(args,
@@ -422,7 +438,7 @@ func (s *AudioCaptureSession) buildMicrophoneArgs(args []string) []string {
 	config := s.config
 
 	// SE-03修复：清理设备名称
-	sanitizedDevice := sanitizeDeviceName(config.MicrophoneDevice)
+	sanitizedDevice := ffmpeg.SanitizeDeviceName(config.MicrophoneDevice)
 
 	// 输入参数：使用 dshow 捕获麦克风
 	args = append(args,
@@ -458,7 +474,7 @@ func (s *AudioCaptureSession) buildMixedAudioArgs(args []string) []string {
 
 	// 输入1：系统音频（如果配置了）
 	if hasSystem {
-		sanitizedDevice := sanitizeDeviceName(config.SystemDevice)
+		sanitizedDevice := ffmpeg.SanitizeDeviceName(config.SystemDevice)
 		args = append(args,
 			"-f", "dshow",
 			"-audio_buffer_size", "50",
@@ -468,7 +484,7 @@ func (s *AudioCaptureSession) buildMixedAudioArgs(args []string) []string {
 
 	// 输入2：麦克风（如果配置了）
 	if hasMic {
-		sanitizedDevice := sanitizeDeviceName(config.MicrophoneDevice)
+		sanitizedDevice := ffmpeg.SanitizeDeviceName(config.MicrophoneDevice)
 		args = append(args,
 			"-f", "dshow",
 			"-audio_buffer_size", "50",

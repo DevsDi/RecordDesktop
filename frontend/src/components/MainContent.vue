@@ -17,10 +17,11 @@ import {
   useMessage
 } from 'naive-ui'
 import { useSettingsStore } from '../stores/settings'
-import { OpenFile, OpenFolder } from '../../wailsjs/go/main/App'
+import { OpenFile, OpenFolder, GetHotkeyRegistrationErrors, ClearHotkeyRegistrationErrors } from '../../wailsjs/go/main/App'
 import VideoSettings from './VideoSettings.vue'
 import AudioSettings from './AudioSettings.vue'
 import RegionSelector from './RegionSelector.vue'
+import { formatFileSize } from '../utils/format'
 
 const settingsStore = useSettingsStore()
 const message = useMessage()
@@ -57,19 +58,6 @@ function truncatePath(path: string, maxLength: number = 50): string {
   const prefixLen = Math.floor((maxLength - 3) / 2)
   const suffixLen = maxLength - 3 - prefixLen
   return path.slice(0, prefixLen) + '...' + path.slice(path.length - suffixLen)
-}
-
-/**
- * 格式化文件大小（字节转可读字符串）
- * @param bytes - 文件大小（字节）
- * @returns 格式化后的文件大小字符串
- */
-function formatFileSize(bytes: number): string {
-  if (bytes === 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const k = 1024
-  const i = Math.floor(Math.log(bytes) / Math.log(k))
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + units[i]
 }
 
 /**
@@ -257,6 +245,22 @@ onMounted(async () => {
   } catch (error) {
     console.error('从后端加载设置失败，使用本地设置:', error)
   }
+
+  // E-05修复：查询启动时热键注册失败的状态
+  // startup() 中 loadAndRegisterHotkeys() 可能在前端挂载前就执行了，
+  // 事件可能丢失，因此在前端挂载后主动查询并展示警告
+  try {
+    const hotkeyErrors = await GetHotkeyRegistrationErrors()
+    if (hotkeyErrors && hotkeyErrors.length > 0) {
+      for (const err of hotkeyErrors) {
+        message.warning(`热键注册失败: ${err.error}`, { duration: 6000 })
+      }
+      // 查询后清除，避免重复提示
+      await ClearHotkeyRegistrationErrors()
+    }
+  } catch (error) {
+    console.error('查询热键注册状态失败:', error)
+  }
 })
 </script>
 
@@ -418,20 +422,7 @@ onMounted(async () => {
         <!-- 音频设置标签页 -->
         <n-tab-pane name="audio" tab="音频设置">
           <div class="tab-content">
-            <AudioSettings
-              :system-audio-enabled="settingsStore.isSystemAudioEnabled"
-              :mic-enabled="settingsStore.isMicrophoneEnabled"
-              :audio-codec="settingsStore.audioSettings.encoder"
-              :audio-bitrate="settingsStore.audioSettings.bitrate"
-              :audio-sample-rate="settingsStore.audioSettings.sampleRate"
-              :audio-channels="settingsStore.audioSettings.channels"
-              @update:system-audio-enabled="settingsStore.toggleSystemAudio()"
-              @update:mic-enabled="settingsStore.toggleMicrophone()"
-              @update:audio-codec="settingsStore.setAudioEncoder($event)"
-              @update:audio-bitrate="settingsStore.setAudioBitrate($event)"
-              @update:audio-sample-rate="settingsStore.setSampleRate($event)"
-              @update:audio-channels="settingsStore.setChannels($event)"
-            />
+            <AudioSettings />
           </div>
         </n-tab-pane>
 
