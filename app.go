@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"syscall"
 
 	"RecordDesktop/internal/capture"
 	"RecordDesktop/internal/constants"
@@ -16,6 +17,8 @@ import (
 	"RecordDesktop/internal/recording"
 	"RecordDesktop/internal/settings"
 
+	"github.com/getlantern/systray"
+	"github.com/lxn/win"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -33,12 +36,8 @@ type RecordingRequest struct {
 	ScreenDevice   string `json:"screenDevice"`   // 屏幕设备标识
 	AudioInput     string `json:"audioInput"`     // 音频输入设备名称（麦克风）
 	AudioOutput    string `json:"audioOutput"`    // 音频输出设备名称（系统音频/loopback）
-	CaptureMode    string `json:"captureMode"`    // 捕获模式：fullscreen/region/window
+	CaptureMode    string `json:"captureMode"`    // 捕获模式：fullscreen/window
 	WindowTitle    string `json:"windowTitle"`    // 窗口标题（窗口模式）
-	RegionX        int    `json:"regionX"`        // 区域左上角X坐标
-	RegionY        int    `json:"regionY"`        // 区域左上角Y坐标
-	RegionWidth    int    `json:"regionWidth"`    // 区域宽度
-	RegionHeight   int    `json:"regionHeight"`   // 区域高度
 }
 
 // HealthCheckResponse 健康检查响应
@@ -59,10 +58,12 @@ type App struct {
 	recordingSvc     *recording.RecordingEventService // 录制服务
 	deviceEnumerator *capture.DeviceEnumerator      // 设备枚举器（P6）
 	hotkeyErrors     []HotkeyErrorInfo              // E-05: 热键注册失败记录（启动时暂存，前端查询后清除）
+	trayIcon         []byte                         // 系统托盘图标数据
 }
 
 // NewApp 创建应用实例，初始化所有服务
-func NewApp() (*App, error) {
+// 参数 trayIcon 为嵌入的系统托盘图标数据
+func NewApp(trayIcon []byte) (*App, error) {
 	// 初始化设置管理器
 	settingsManager, err := settings.NewManager("RecordDesktop")
 	if err != nil {
@@ -97,6 +98,7 @@ func NewApp() (*App, error) {
 		ffmpegDetector:   ffmpegDetector,
 		recordingSvc:     recordingSvc,
 		deviceEnumerator: deviceEnumerator,
+		trayIcon:         trayIcon,
 	}
 
 	return app, nil
@@ -122,7 +124,35 @@ func (a *App) startup(ctx context.Context) {
 		log.Println("[应用] 热键管理器已启动")
 	}
 
+	// 禁用最大化按钮
+	a.disableMaximizeButton()
+
 	log.Println("[应用] 应用已启动")
+
+	// 设置系统托盘
+	a.setupSystemTray()
+}
+
+// disableMaximizeButton 禁用窗口最大化按钮
+// 通过 Windows API 移除窗口的 WS_MAXIMIZEBOX 样式
+func (a *App) disableMaximizeButton() {
+	// 获取窗口句柄（通过窗口标题查找）
+	hwnd := win.FindWindow(nil, syscall.StringToUTF16Ptr("RecordDesktop"))
+	if hwnd == 0 {
+		log.Println("[窗口] 未找到窗口，跳过禁用最大化按钮")
+		return
+	}
+
+	// 获取当前窗口样式
+	GWL_STYLE := -16
+	WS_MAXIMIZEBOX := 0x00010000
+	currentStyle := win.GetWindowLong(hwnd, int32(GWL_STYLE))
+
+	// 移除最大化按钮样式
+	newStyle := currentStyle &^ int32(WS_MAXIMIZEBOX)
+	win.SetWindowLong(hwnd, int32(GWL_STYLE), newStyle)
+
+	log.Println("[窗口] 已禁用最大化按钮")
 }
 
 // shutdown 应用关闭时调用，清理资源
@@ -141,6 +171,68 @@ func (a *App) shutdown(ctx context.Context) {
 	// 停止热键管理器
 	a.hotkeyManager.Stop()
 	log.Println("[应用] 应用已关闭")
+}
+
+// beforeClose 窗口关闭按钮回调，最小化到系统托盘而非退出程序
+// 返回 true 阻止默认关闭行为（不退出），返回 false 允许关闭
+func (a *App) beforeClose(ctx context.Context) bool {
+	// 隐藏窗口而不是关闭
+	wailsRuntime.WindowHide(ctx)
+	log.Println("[应用] 窗口已最小化到系统托盘")
+	return true // 返回 true 阻止应用退出
+}
+
+// setupSystemTray 设置系统托盘图标和菜单
+// 使用 getlantern/systray 库实现系统托盘功能
+func (a *App) setupSystemTray() {
+	if len(a.trayIcon) == 0 {
+		log.Println("[系统托盘] 未找到图标数据，跳过系统托盘设置")
+		return
+	}
+
+	// 在新 goroutine 中运行 systray（因为 systray.Run 会阻塞）
+	go func() {
+		systray.Run(func() {
+			// onReady - 初始化托盘图标和菜单
+			systray.SetIcon(a.trayIcon)
+			systray.SetTitle("RecordDesktop")
+			systray.SetTooltip("RecordDesktop 录屏工具")
+
+			// 添加菜单项
+			mShow := systray.AddMenuItem("显示窗口", "显示主窗口")
+			systray.AddSeparator()
+			mQuit := systray.AddMenuItem("退出程序", "退出 RecordDesktop")
+
+			// 处理菜单事件
+			go func() {
+				for {
+					select {
+					case <-mShow.ClickedCh:
+						// 显示窗口
+						wailsRuntime.WindowShow(a.ctx)
+					case <-mQuit.ClickedCh:
+						// 退出前停止录制
+						state := a.recordingSvc.GetState()
+						if state == recording.StateRecording || state == recording.StatePaused {
+							log.Println("[系统托盘] 检测到录制进行中，正在停止录制...")
+							if _, err := a.recordingSvc.StopRecording(); err != nil {
+								log.Printf("[系统托盘] 停止录制失败: %v", err)
+							}
+						}
+						// 退出应用
+						systray.Quit()
+						wailsRuntime.Quit(a.ctx)
+						return
+					}
+				}
+			}()
+		}, func() {
+			// onExit - 清理资源
+			log.Println("[系统托盘] 托盘已退出")
+		})
+	}()
+
+	log.Println("[系统托盘] 系统托盘已设置")
 }
 
 // unregisterAllHotkeys 注销所有已注册的热键
@@ -544,15 +636,6 @@ func (a *App) ClearHotkeyRegistrationErrors() {
 }
 
 // ============================================================
-// 截图服务相关API - 供前端调用
-// ============================================================
-
-// CaptureScreenForRegionSelect 截取全屏用于区域选择
-func (a *App) CaptureScreenForRegionSelect() (*capture.ScreenshotResult, error) {
-	return capture.CaptureFullScreenScreenshot()
-}
-
-// ============================================================
 // 录制服务相关API - 供前端调用
 // ============================================================
 
@@ -761,10 +844,6 @@ func (a *App) StartRecording(req RecordingRequest) error {
 		AudioInputDevice:  req.AudioInput,
 		AudioOutputDevice: req.AudioOutput,
 		WindowTitle:       req.WindowTitle,
-		RegionX:           req.RegionX,
-		RegionY:           req.RegionY,
-		RegionWidth:       req.RegionWidth,
-		RegionHeight:      req.RegionHeight,
 		// CQ-11修复：从AudioSettings传递音频采样率和声道数
 		AudioSampleRate:  audioSettings.SampleRate,
 		AudioChannels:    audioSettings.Channels,

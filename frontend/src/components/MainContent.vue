@@ -20,7 +20,6 @@ import { useSettingsStore } from '../stores/settings'
 import { OpenFile, OpenFolder, GetHotkeyRegistrationErrors, ClearHotkeyRegistrationErrors } from '../../wailsjs/go/main/App'
 import VideoSettings from './VideoSettings.vue'
 import AudioSettings from './AudioSettings.vue'
-import RegionSelector from './RegionSelector.vue'
 import { formatFileSize } from '../utils/format'
 
 const settingsStore = useSettingsStore()
@@ -28,8 +27,6 @@ const message = useMessage()
 
 // 当前激活的标签页
 const activeTab = ref('video')
-// 区域选择器是否显示
-const showRegionSelector = ref(false)
 // 录制操作加载状态
 const isRecordingLoading = ref(false)
 
@@ -173,22 +170,6 @@ async function handleStopRecording() {
   } finally {
     isRecordingLoading.value = false
   }
-}
-
-// ==================== 区域选择方法 ====================
-
-/**
- * 区域选择确认回调
- */
-function handleRegionConfirm(_region: { x: number; y: number; width: number; height: number }) {
-  showRegionSelector.value = false
-}
-
-/**
- * 区域选择取消回调
- */
-function handleRegionCancel() {
-  showRegionSelector.value = false
 }
 
 // ==================== 录制完成提示方法 ====================
@@ -425,34 +406,17 @@ onMounted(async () => {
             <AudioSettings />
           </div>
         </n-tab-pane>
-
-        <!-- 区域选择标签页 -->
-        <n-tab-pane name="region" tab="区域选择">
-          <div class="tab-content region-content">
-            <p class="region-hint">点击下方按钮开始选择录制区域</p>
-            <n-button type="primary" @click="showRegionSelector = true">
-              开始选择区域
-            </n-button>
-          </div>
-        </n-tab-pane>
       </n-tabs>
     </div>
 
     <!-- ==================== 底部状态栏 ==================== -->
     <footer class="status-bar">
       <span class="hotkey-hint">
-        {{ settingsStore.hotkeySettings.startStop }}: 开始/停止　{{ settingsStore.hotkeySettings.pauseResume }}: 暂停/恢复　ESC: 取消选区
+        {{ settingsStore.hotkeySettings.startStop }}: 开始/停止　{{ settingsStore.hotkeySettings.pauseResume }}: 暂停/恢复
       </span>
       <span class="version-text">RecordDesktop v1.0.0</span>
     </footer>
   </div>
-
-  <!-- 区域选择器覆盖层 -->
-  <RegionSelector
-    :visible="showRegionSelector"
-    @region-confirm="handleRegionConfirm"
-    @region-cancel="handleRegionCancel"
-  />
 </template>
 
 <style scoped>
@@ -628,22 +592,6 @@ onMounted(async () => {
 
 .tab-content {
   padding: 12px 16px;
-}
-
-/* 区域选择标签页内容 */
-.region-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 40px 16px;
-  gap: 16px;
-}
-
-.region-hint {
-  font-size: 14px;
-  color: var(--n-text-color-3, #999);
-  margin: 0;
 }
 
 /* ==================== 底部状态栏 ==================== */

@@ -273,7 +273,7 @@ export const useSettingsStore = defineStore('settings', () => {
   // ==================== 预设状态定义 ====================
 
   // 当前选择的视频预设标识（默认：高清流畅）
-  const selectedVideoPreset = ref<string>('high-quality-smooth')
+  const selectedVideoPreset = ref<string>('ultra-clear')
 
   // 当前选择的音频预设标识（默认：高质量）
   const selectedAudioPreset = ref<string>('high-quality')
@@ -787,11 +787,7 @@ export const useSettingsStore = defineStore('settings', () => {
         audioInput: audioSettings.value.microphoneDevice || '',
         audioOutput: audioSettings.value.systemAudioDevice || '',
         captureMode: recordingSettings.value.mode,
-        windowTitle: '',
-        regionX: 0,
-        regionY: 0,
-        regionWidth: 0,
-        regionHeight: 0
+        windowTitle: ''
       }
       const result = await StartRecording(req)
       recordingState.value = 'recording'

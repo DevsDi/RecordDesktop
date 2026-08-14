@@ -64,22 +64,6 @@ export namespace capture {
 		    return a;
 		}
 	}
-	export class ScreenshotResult {
-	    base64Image: string;
-	    width: number;
-	    height: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new ScreenshotResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.base64Image = source["base64Image"];
-	        this.width = source["width"];
-	        this.height = source["height"];
-	    }
-	}
 
 }
 
@@ -172,10 +156,6 @@ export namespace main {
 	    audioOutput: string;
 	    captureMode: string;
 	    windowTitle: string;
-	    regionX: number;
-	    regionY: number;
-	    regionWidth: number;
-	    regionHeight: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new RecordingRequest(source);
@@ -190,10 +170,6 @@ export namespace main {
 	        this.audioOutput = source["audioOutput"];
 	        this.captureMode = source["captureMode"];
 	        this.windowTitle = source["windowTitle"];
-	        this.regionX = source["regionX"];
-	        this.regionY = source["regionY"];
-	        this.regionWidth = source["regionWidth"];
-	        this.regionHeight = source["regionHeight"];
 	    }
 	}
 

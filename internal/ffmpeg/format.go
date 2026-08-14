@@ -33,12 +33,8 @@ type FormatConfig struct {
 
 	// 设备和捕获模式参数
 	AudioDevice  string // 音频设备名称（dshow设备名，为空时不添加音频输入）
-	CaptureMode  string // 捕获模式：fullscreen/region/window
+	CaptureMode  string // 捕获模式：fullscreen/window
 	WindowTitle  string // 窗口标题（窗口模式使用）
-	RegionX      int    // 区域左上角X坐标
-	RegionY      int    // 区域左上角Y坐标
-	RegionWidth  int    // 区域宽度
-	RegionHeight int    // 区域高度
 
 	// 音频参数（CQ-11：从AudioSettings读取，不再硬编码）
 	AudioSampleRate int // 音频采样率（默认44100）
@@ -132,20 +128,6 @@ func (c *FormatConfig) buildVideoInputArgs(args []string) []string {
 		} else {
 			args = append(args, "-i", "desktop")
 		}
-	case "region":
-		// 区域捕获模式
-		args = append(args,
-			"-f", "gdigrab",
-			"-framerate", fmt.Sprintf("%d", c.FPS),
-		)
-		if c.RegionWidth > 0 && c.RegionHeight > 0 {
-			args = append(args,
-				"-offset_x", fmt.Sprintf("%d", c.RegionX),
-				"-offset_y", fmt.Sprintf("%d", c.RegionY),
-				"-video_size", fmt.Sprintf("%dx%d", c.RegionWidth, c.RegionHeight),
-			)
-		}
-		args = append(args, "-i", "desktop")
 	default:
 		// 全屏捕获模式（默认）
 		// 检查分辨率是否超出屏幕范围

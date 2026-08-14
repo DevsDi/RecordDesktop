@@ -41,6 +41,9 @@ func activateExistingWindow() {
 //go:embed all:frontend/dist
 var assets embed.FS
 
+//go:embed build/windows/icon.ico
+var appIcon []byte
+
 func main() {
 	// 单实例检查
 	if !checkSingleInstance() {
@@ -49,7 +52,7 @@ func main() {
 	}
 
 	// 创建应用实例
-	app, err := NewApp()
+	app, err := NewApp(appIcon)
 	if err != nil {
 		// E-01修复：NewApp()失败时，使用Windows MessageBox弹出错误对话框
 		user32 := syscall.NewLazyDLL("user32.dll")
@@ -76,6 +79,7 @@ func main() {
 		BackgroundColour: &options.RGBA{R: 27, G: 38, B: 54, A: 1},
 		OnStartup:        app.startup,
 		OnShutdown:       app.shutdown,
+		OnBeforeClose:    app.beforeClose,
 		Bind: []interface{}{
 			app,
 		},

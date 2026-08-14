@@ -86,15 +86,11 @@ type RecordingConfig struct {
 	AudioEncoder string       // 音频编码器（如 aac, libmp3lame 等）
 
 	// 设备选择参数（从前端传入）
-	CaptureMode      string // 捕获模式：fullscreen/region/window
+	CaptureMode      string // 捕获模式：fullscreen/window
 	ScreenDevice     string // 屏幕设备标识
 	AudioInputDevice string // 音频输入设备名称（麦克风）
 	AudioOutputDevice string // 音频输出设备名称（系统音频/loopback）
 	WindowTitle      string // 窗口标题（窗口模式使用）
-	RegionX          int    // 区域左上角X坐标
-	RegionY          int    // 区域左上角Y坐标
-	RegionWidth      int    // 区域宽度
-	RegionHeight     int    // 区域高度
 
 	// CQ-11修复：音频参数（从AudioSettings读取，不再硬编码）
 	AudioSampleRate int // 音频采样率（默认44100）
@@ -130,10 +126,6 @@ func (c *RecordingConfig) ToFormatConfig() *FormatConfig {
 		AudioDevice:     c.AudioOutputDevice,
 		CaptureMode:     c.CaptureMode,
 		WindowTitle:     c.WindowTitle,
-		RegionX:         c.RegionX,
-		RegionY:         c.RegionY,
-		RegionWidth:     c.RegionWidth,
-		RegionHeight:    c.RegionHeight,
 		AudioSampleRate: c.AudioSampleRate,
 		AudioChannels:   c.AudioChannels,
 	}
