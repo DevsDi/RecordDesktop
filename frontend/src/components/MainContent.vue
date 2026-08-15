@@ -15,7 +15,7 @@ import {
   useMessage
 } from 'naive-ui'
 import { useSettingsStore } from '../stores/settings'
-import { OpenFile, OpenFolder, GetHotkeyRegistrationErrors, ClearHotkeyRegistrationErrors, GetAutoRecordingConfig } from '../../wailsjs/go/main/App'
+import { OpenFile, OpenFolder, GetHotkeyRegistrationErrors, ClearHotkeyRegistrationErrors, GetAutoRecordingConfig, MinimiseWindow } from '../../wailsjs/go/main/App'
 import { formatFileSize } from '../utils/format'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 
@@ -142,6 +142,8 @@ async function handleStartRecording() {
   try {
     await settingsStore.startRecording()
     message.success('录制已开始')
+    // 录制成功后最小化窗口（避免录制到应用自身），通过系统托盘控制
+    MinimiseWindow()
   } catch (error: any) {
     message.error(`开始录制失败: ${error.message || error}`)
   } finally {
@@ -286,7 +288,7 @@ onMounted(async () => {
     <header class="top-bar">
       <!-- 左侧：标题 + 录制状态标签 -->
       <div class="top-bar-left">
-        <span class="app-title">🎬 RecordDesktop</span>
+        <span class="app-title">🎬 录屏助手</span>
         <n-tag
           :type="getRecordingStateType(settingsStore.recordingState)"
           size="small"

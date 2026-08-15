@@ -118,6 +118,10 @@ export function MapFrontendEncoder(arg1) {
   return window['go']['main']['App']['MapFrontendEncoder'](arg1);
 }
 
+export function MinimiseWindow() {
+  return window['go']['main']['App']['MinimiseWindow']();
+}
+
 export function OpenFile(arg1) {
   return window['go']['main']['App']['OpenFile'](arg1);
 }

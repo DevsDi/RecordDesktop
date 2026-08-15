@@ -64,6 +64,8 @@ export function ListRecordings():Promise<Array<recording.OutputFileInfo>>;
 
 export function MapFrontendEncoder(arg1:string):Promise<string>;
 
+export function MinimiseWindow():Promise<void>;
+
 export function OpenFile(arg1:string):Promise<void>;
 
 export function OpenFolder(arg1:string):Promise<void>;

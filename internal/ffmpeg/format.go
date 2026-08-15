@@ -213,7 +213,9 @@ func (c *FormatConfig) buildVideoInputArgs(args []string) []string {
 		args = append(args,
 			"-f", "gdigrab",
 			"-framerate", fmt.Sprintf("%d", c.FPS),
-			"-rtbufsize", "100M", // 增大实时捕获缓冲，减少掉帧
+			"-rtbufsize", "200M", // 增大实时捕获缓冲（从100M增到200M），减少高帧率掉帧
+			"-probesize", "32M",  // 增大探测缓冲，提升高帧率捕获稳定性
+			"-analyzeduration", "10000000", // 增大分析时长，减少高帧率丢帧
 		)
 		if c.WindowTitle != "" {
 			// SE-01修复：清理窗口标题，防止FFmpeg命令注入
@@ -244,7 +246,9 @@ func (c *FormatConfig) buildVideoInputArgs(args []string) []string {
 		args = append(args,
 			"-f", "gdigrab",
 			"-framerate", fmt.Sprintf("%d", c.FPS),
-			"-rtbufsize", "100M", // 增大实时捕获缓冲，减少掉帧
+			"-rtbufsize", "200M", // 增大实时捕获缓冲（从100M增到200M），减少高帧率掉帧
+			"-probesize", "32M",  // 增大探测缓冲，提升高帧率捕获稳定性
+			"-analyzeduration", "10000000", // 增大分析时长，减少高帧率丢帧
 			"-video_size", actualResolution,
 			"-i", "desktop",
 		)

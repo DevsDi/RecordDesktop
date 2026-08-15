@@ -175,6 +175,13 @@ func (a *App) setupSystemTray() {
 	log.Println("[系统托盘] 系统托盘已设置")
 }
 
+// MinimiseWindow 最小化应用窗口（录制时自动隐藏窗口，避免录制到应用自身）
+func (a *App) MinimiseWindow() {
+	if a.ctx != nil {
+		wailsRuntime.WindowMinimise(a.ctx)
+	}
+}
+
 // ============================================================
 // 设置管理相关API - 委托 SettingsService
 // ============================================================

@@ -49,7 +49,7 @@ func NewRecordingService(
 type AutoVideoConfig struct {
 	Width        int    `json:"width"`        // 屏幕宽度
 	Height       int    `json:"height"`       // 屏幕高度
-	FPS          int    `json:"fps"`          // 帧率（统一30fps，保证音画同步）
+	FPS          int    `json:"fps"`          // 帧率（60fps硬件编码，配合增大捕获缓冲保证音画同步）
 	Encoder      string `json:"encoder"`      // 编码器名称
 	Bitrate      string `json:"bitrate"`      // 视频码率
 	AudioBitrate string `json:"audioBitrate"` // 音频码率
@@ -78,11 +78,11 @@ func (s *RecordingService) GetAutoRecordingConfig() (*AutoVideoConfig, error) {
 		encoderName = recommended.Name
 	}
 
-	// 3. 帧率统一设为 30fps
-	// 原因：60fps 在 1440p 下实际编码只能达到 ~32fps，
-	// 导致视频文件标称帧率与实际帧数不符，引起音画不同步。
-	// 30fps 下硬件编码轻松实时，帧率稳定，音画同步。
-	fps := 30
+	// 3. 帧率设为 60fps
+	// 原因：60fps 硬件编码性能充足，配合增大的实时捕获缓冲（rtbufsize 200M）
+	// 与探测缓冲（probesize 32M），保证帧率稳定、音画同步。
+	// 若硬件编码跟不上导致掉帧，可回退到 30fps。
+	fps := 60
 
 	// 4. 根据分辨率决定视频码率（最高质量）：
 	//    4K(>=2160p) 30Mbps，2K(>=1440p) 20Mbps，1080p 15Mbps，以下 8Mbps
@@ -220,7 +220,7 @@ func (s *RecordingService) StartRecording(req RecordingRequest) error {
 		if autoConfig.Height > 0 {
 			screenHeight = autoConfig.Height
 		}
-		// 覆盖帧率（统一30fps，保证音画同步）
+		// 覆盖帧率（60fps硬件编码，保证音画同步）
 		if autoConfig.FPS > 0 {
 			fps = autoConfig.FPS
 		}
@@ -554,7 +554,7 @@ func (s *RecordingService) mergeAudioVideo(videoPath, audioPath string) error {
 	// -i video: 视频输入（复制视频流，不重新编码）
 	// -i audio: WAV 音频输入
 	// -c:v copy: 复制视频流
-	// -af "volume=2.0": 音频增益滤镜，将音量提高2倍（约6dB），补偿 Core Audio 捕获音量偏低的问题
+	// -af "volume=4.0": 音频增益滤镜，将音量提高4倍（约12dB），补偿 Core Audio 捕获音量偏低的问题
 	// -c:a aac: 将 WAV 编码为 AAC
 	// -b:a: 音频码率
 	// -movflags +faststart: MP4 快速播放优化
@@ -563,7 +563,7 @@ func (s *RecordingService) mergeAudioVideo(videoPath, audioPath string) error {
 		"-i", videoPath,
 		"-i", audioPath,
 		"-c:v", "copy",
-		"-af", "volume=2.0",
+		"-af", "volume=4.0",
 		"-c:a", "aac",
 		"-b:a", audioBitrate,
 		"-movflags", "+faststart",
