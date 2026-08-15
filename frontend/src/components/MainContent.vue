@@ -12,7 +12,7 @@ import {
   useMessage
 } from 'naive-ui'
 import { useSettingsStore } from '../stores/settings'
-import { GetHotkeyRegistrationErrors, ClearHotkeyRegistrationErrors, GetAutoRecordingConfig } from '../../wailsjs/go/main/App'
+import { GetHotkeyRegistrationErrors, ClearHotkeyRegistrationErrors, GetAutoRecordingConfig, MinimiseWindow } from '../../wailsjs/go/main/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 
 const settingsStore = useSettingsStore()
@@ -102,7 +102,8 @@ async function handleStartRecording() {
   isRecordingLoading.value = true
   try {
     await settingsStore.startRecording()
-    message.success('录制已开始')
+    message.success('录制已开始，窗口已最小化')
+    await MinimiseWindow()
   } catch (error: any) {
     message.error(`开始录制失败: ${error.message || error}`)
   } finally {
@@ -264,14 +265,14 @@ onMounted(async () => {
         </div>
       </template>
 
-      <!-- 空闲时：设置 + 路径 + 开始（同一行） -->
+      <!-- 空闲时：选择路径按钮 + 路径文本 + 开始（同一行） -->
       <template v-else>
         <n-button
           size="small"
           type="info"
           @click="settingsStore.selectOutputFolder()"
         >
-          设置
+          路径
         </n-button>
         <div class="path-text-wrapper">
           <!-- 路径为空时显示灰色提示 -->
