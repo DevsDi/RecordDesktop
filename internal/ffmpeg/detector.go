@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 )
 
 // EncoderInfo 编码器信息
@@ -97,6 +98,7 @@ func (d *Detector) GetAvailableEncoders() ([]EncoderInfo, error) {
 func (d *Detector) detectEncoders() ([]EncoderInfo, error) {
 	// 运行 ffmpeg -encoders 获取编码器列表
 	cmd := exec.Command(d.ffmpegPath, "-encoders")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -238,6 +240,7 @@ func detectGPUInfo() string {
 
 	// 使用wmic检测GPU
 	cmd := exec.Command("wmic", "path", "win32_videocontroller", "get", "name")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
@@ -260,22 +263,27 @@ func (d *Detector) TestEncoder(encoderName string) (bool, error) {
 		// NVIDIA编码器测试需要GPU支持
 		cmd = exec.Command(ffmpegPath, "-f", "lavfi", "-i", "color=c=black:s=320x240:d=0.1",
 			"-c:v", encoderName, "-f", "null", "-")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	case strings.Contains(encoderName, "qsv"):
 		// Intel QSV测试
 		cmd = exec.Command(ffmpegPath, "-f", "lavfi", "-i", "color=c=black:s=320x240:d=0.1",
 			"-c:v", encoderName, "-f", "null", "-")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	case strings.Contains(encoderName, "amf"):
 		// AMD AMF测试
 		cmd = exec.Command(ffmpegPath, "-f", "lavfi", "-i", "color=c=black:s=320x240:d=0.1",
 			"-c:v", encoderName, "-f", "null", "-")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	case strings.HasPrefix(encoderName, "lib") || encoderName == "aac" || encoderName == "flac":
 		// 软件编码器测试
 		cmd = exec.Command(ffmpegPath, "-f", "lavfi", "-i", "color=c=black:s=320x240:d=0.1",
 			"-c:v", encoderName, "-f", "null", "-")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	default:
 		// 通用音频编码器测试
 		cmd = exec.Command(ffmpegPath, "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo:d=0.1",
 			"-c:a", encoderName, "-f", "null", "-")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	}
 
 	var stderr bytes.Buffer

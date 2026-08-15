@@ -102,8 +102,7 @@ async function handleStartRecording() {
   isRecordingLoading.value = true
   try {
     await settingsStore.startRecording()
-    message.success('录制已开始，窗口已最小化')
-    await MinimiseWindow()
+    message.success('录制已开始')
   } catch (error: any) {
     message.error(`开始录制失败: ${error.message || error}`)
   } finally {

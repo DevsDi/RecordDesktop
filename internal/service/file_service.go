@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"syscall"
 
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -40,6 +41,7 @@ func (s *FileService) OpenFile(filePath string) error {
 	switch runtime.GOOS {
 	case "windows":
 		cmd = exec.Command("cmd", "/c", "start", "", filePath)
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	case "darwin":
 		cmd = exec.Command("open", filePath)
 	default:
@@ -67,6 +69,7 @@ func (s *FileService) OpenFolder(filePath string) error {
 	switch runtime.GOOS {
 	case "windows":
 		cmd = exec.Command("explorer", dir)
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	case "darwin":
 		cmd = exec.Command("open", dir)
 	default:

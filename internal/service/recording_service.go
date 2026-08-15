@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 
 	"RecordDesktop/internal/capture"
 	"RecordDesktop/internal/constants"
@@ -485,13 +486,13 @@ func (s *RecordingService) GetCurrentOutputDir() string {
 		return settingsData.Output.OutputDir
 	}
 
-	// 默认返回用户视频目录
-	videoDir, err := os.UserHomeDir()
-	if err != nil {
-		log.Printf("[应用] 获取用户主目录失败: %v", err)
-		return ""
+	// 默认返回 exe 当前目录下的 recordings 文件夹
+	if exePath, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exePath)
+		return filepath.Join(exeDir, "recordings")
 	}
-	return filepath.Join(videoDir, "Videos", "RecordDesktop")
+	// 兜底：当前工作目录
+	return filepath.Join(".", "recordings")
 }
 
 // adjustPresetForHighResolution 高分辨率软件编码时调整过慢的编码预设
@@ -573,7 +574,8 @@ func (s *RecordingService) mergeAudioVideo(videoPath, audioPath string) error {
 	log.Printf("[录制] 合并音视频: ffmpeg %s", strings.Join(args, " "))
 
 	// 执行 FFmpeg 合并命令
-	cmd := exec.Command("ffmpeg", args...)
+	cmd := exec.Command(ffmpeg.GetFFmpegPath(), args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		// 合并失败，清理临时文件

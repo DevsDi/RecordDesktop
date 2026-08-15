@@ -171,8 +171,8 @@ func (p *FFmpegProcess) Start(args []string) error {
 	}
 	p.mu.Unlock()
 
-	// 创建FFmpeg命令
-	cmd := exec.Command("ffmpeg", args...)
+	// 创建FFmpeg命令（优先使用本地目录的 ffmpeg，回退到 PATH）
+	cmd := exec.Command(GetFFmpegPath(), args...)
 
 	// 记录FFmpeg命令用于调试
 	log.Printf("[FFmpeg] 执行命令: ffmpeg %s", strings.Join(args, " "))
@@ -194,6 +194,7 @@ func (p *FFmpegProcess) Start(args []string) error {
 
 	// 设置进程组，便于后续终止子进程
 	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
 		CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP,
 	}
 

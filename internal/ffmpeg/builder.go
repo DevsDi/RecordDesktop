@@ -3,6 +3,7 @@ package ffmpeg
 import (
 	"fmt"
 	"os/exec"
+	"syscall"
 )
 
 // FFmpegInfo FFmpeg版本信息
@@ -13,17 +14,15 @@ type FFmpegInfo struct {
 
 // CheckFFmpeg 检查FFmpeg是否可用
 func CheckFFmpeg() (*FFmpegInfo, error) {
-	// 检查FFmpeg是否在PATH中
-	path, err := exec.LookPath("ffmpeg")
-	if err != nil {
-		return nil, fmt.Errorf("FFmpeg未找到，请确保已安装并添加到PATH: %w", err)
-	}
+	// 获取FFmpeg路径（优先本地目录，回退PATH）
+	path := GetFFmpegPath()
 
-	// 获取版本信息
+	// 验证FFmpeg是否可执行
 	cmd := exec.Command(path, "-version")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	output, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("获取FFmpeg版本失败: %w", err)
+		return nil, fmt.Errorf("FFmpeg不可用（路径: %s），请确保已安装: %w", path, err)
 	}
 
 	info := &FFmpegInfo{

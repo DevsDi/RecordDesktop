@@ -170,6 +170,7 @@ func resumeProcess(pid int) error {
 // EH-06修复：错误信息包含PID上下文，便于诊断
 func killProcessTree(pid int) error {
 	cmd := exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(pid))
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("终止进程树失败 (PID: %d): %w", pid, err)
 	}

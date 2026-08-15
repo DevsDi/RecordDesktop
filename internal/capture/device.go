@@ -6,6 +6,9 @@ import (
 	"log"
 	"os/exec"
 	"sync"
+	"syscall"
+
+	"RecordDesktop/internal/ffmpeg"
 )
 
 // DeviceType 设备类型
@@ -145,6 +148,7 @@ func (de *DeviceEnumerator) enumerateScreens() ([]Device, error) {
 	cmd := exec.Command("powershell", "-Command",
 		"Get-CimInstance -ClassName Win32_VideoController | Select-Object Name, CurrentHorizontalResolution, CurrentVerticalResolution | ConvertTo-Json",
 	)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	output, err := cmd.Output()
 	if err != nil {
 		log.Printf("[设备枚举] 获取屏幕信息失败: %v", err)
@@ -284,6 +288,7 @@ Add-Type @"
 `
 
 	cmd := exec.Command("powershell", "-Command", psScript)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	output, err := cmd.Output()
 	if err != nil {
 		log.Printf("[设备枚举] 获取窗口列表失败: %v", err)
@@ -330,7 +335,8 @@ func (de *DeviceEnumerator) enumerateAudioDevices() ([]Device, []Device, error) 
 	var audioOutputs []Device
 
 	// 运行 FFmpeg 获取 dshow 设备列表
-	cmd := exec.Command("ffmpeg", "-list_devices", "true", "-f", "dshow", "-i", "dummy")
+	cmd := exec.Command(ffmpeg.GetFFmpegPath(), "-list_devices", "true", "-f", "dshow", "-i", "dummy")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	output, err := cmd.CombinedOutput()
 	if err != nil && len(output) == 0 {
 		return nil, nil, fmt.Errorf("执行 FFmpeg 设备列表命令失败: %w", err)

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"RecordDesktop/internal/audio"
@@ -79,7 +80,8 @@ func NewAudioCapture() *AudioCapture {
 // 通过 FFmpeg 的 dshow 设备列表功能获取系统中所有音频输入和输出设备
 func (ac *AudioCapture) ListAudioDevices() ([]AudioDevice, error) {
 	// 运行 ffmpeg -list_devices true -f dshow -i dummy 获取设备列表
-	cmd := exec.Command("ffmpeg", "-list_devices", "true", "-f", "dshow", "-i", "dummy")
+	cmd := exec.Command(ffmpeg.GetFFmpegPath(), "-list_devices", "true", "-f", "dshow", "-i", "dummy")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	output, err := cmd.CombinedOutput()
 	// dshow 列出设备时会返回非零退出码，这是正常行为
 	if err != nil && len(output) == 0 {
@@ -94,7 +96,8 @@ func (ac *AudioCapture) ListAudioDevices() ([]AudioDevice, error) {
 // 通过 FFmpeg 的 wasapi 输入格式获取系统中所有音频设备
 // WASAPI 是 Windows 的现代音频 API，支持 loopback（系统音频捕获）
 func (ac *AudioCapture) ListWASAPIDevices() ([]AudioDevice, error) {
-	cmd := exec.Command("ffmpeg", "-list_devices", "true", "-f", "wasapi", "-i", "dummy")
+	cmd := exec.Command(ffmpeg.GetFFmpegPath(), "-list_devices", "true", "-f", "wasapi", "-i", "dummy")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	output, err := cmd.CombinedOutput()
 	// WASAPI 列出设备时会返回非零退出码，这是正常行为
 	if err != nil && len(output) == 0 {
