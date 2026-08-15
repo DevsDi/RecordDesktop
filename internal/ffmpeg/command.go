@@ -236,7 +236,7 @@ func (c *FFmpegCommand) BuildVideoArgs() []string {
 	switch c.videoEncoder {
 	case EncoderNVENC, EncoderNVENCHEVC:
 		// NVIDIA编码器参数
-		args = append(args, "-preset", c.mapNVIDIApreset(c.preset))
+		args = append(args, "-preset", mapNVIDIApreset(c.preset))
 		args = append(args, "-rc", "vbr")
 		args = append(args, "-cq", fmt.Sprintf("%d", c.crf))
 		args = append(args, "-b:v", c.bitRate)
@@ -245,7 +245,7 @@ func (c *FFmpegCommand) BuildVideoArgs() []string {
 
 	case EncoderAMF, EncoderAMFHEVC:
 		// AMD编码器参数
-		args = append(args, "-quality", c.mapAMFQuality(c.preset))
+		args = append(args, "-quality", mapAMFQuality(c.preset))
 		args = append(args, "-rc", "vbr_latency")
 		args = append(args, "-qp_i", fmt.Sprintf("%d", c.crf))
 		args = append(args, "-qp_p", fmt.Sprintf("%d", c.crf))
@@ -336,8 +336,8 @@ func (c *FFmpegCommand) BuildString() string {
 	return strings.Join(args, " ")
 }
 
-// mapNVIDIApreset 映射NVIDIA编码器预设
-func (c *FFmpegCommand) mapNVIDIApreset(preset string) string {
+// mapNVIDIApreset 映射NVIDIA编码器预设（软件preset → NVENC p1-p7）
+func mapNVIDIApreset(preset string) string {
 	presetMap := map[string]string{
 		"ultrafast": "p1",
 		"superfast": "p2",
@@ -355,8 +355,8 @@ func (c *FFmpegCommand) mapNVIDIApreset(preset string) string {
 	return "p6" // 默认medium
 }
 
-// mapAMFQuality 映射AMD编码器质量预设
-func (c *FFmpegCommand) mapAMFQuality(preset string) string {
+// mapAMFQuality 映射AMD编码器质量预设（软件preset → speed/balanced/quality）
+func mapAMFQuality(preset string) string {
 	presetMap := map[string]string{
 		"ultrafast": "speed",
 		"superfast": "speed",

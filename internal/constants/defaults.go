@@ -2,10 +2,10 @@ package constants
 
 // 窗口默认尺寸
 const (
-	DefaultWindowWidth  = 600
-	DefaultWindowHeight = 500
-	MinWindowWidth      = 500
-	MinWindowHeight     = 400
+	DefaultWindowWidth  = 420
+	DefaultWindowHeight = 280
+	MinWindowWidth      = 420
+	MinWindowHeight     = 280
 )
 
 // 视频默认参数

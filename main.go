@@ -87,12 +87,15 @@ func main() {
 	}
 
 	// 创建Wails应用并配置选项
+	// 通过设置 MaxWidth/MaxHeight 等于 Width/Height 来固定窗口大小，禁止用户拖拽调整
 	err = wails.Run(&options.App{
-		Title:    "RecordDesktop",
-		Width:    constants.DefaultWindowWidth,
-		Height:   constants.DefaultWindowHeight,
-		MinWidth: constants.MinWindowWidth,
-		MinHeight: constants.MinWindowHeight,
+		Title:     "RecordDesktop",
+		Width:     constants.DefaultWindowWidth,
+		Height:    constants.DefaultWindowHeight,
+		MinWidth:  constants.DefaultWindowWidth,  // 最小宽度等于默认宽度
+		MinHeight: constants.DefaultWindowHeight, // 最小高度等于默认高度
+		MaxWidth:  constants.DefaultWindowWidth,  // 最大宽度等于默认宽度，固定窗口宽度
+		MaxHeight: constants.DefaultWindowHeight, // 最大高度等于默认高度，固定窗口高度
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

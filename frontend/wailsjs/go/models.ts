@@ -209,6 +209,28 @@ export namespace recording {
 
 export namespace service {
 	
+	export class AutoVideoConfig {
+	    width: number;
+	    height: number;
+	    fps: number;
+	    encoder: string;
+	    bitrate: string;
+	    audioBitrate: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AutoVideoConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.width = source["width"];
+	        this.height = source["height"];
+	        this.fps = source["fps"];
+	        this.encoder = source["encoder"];
+	        this.bitrate = source["bitrate"];
+	        this.audioBitrate = source["audioBitrate"];
+	    }
+	}
 	export class HealthCheckResponse {
 	    status: string;
 	    ffmpegOk: boolean;

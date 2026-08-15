@@ -95,6 +95,12 @@ type RecordingConfig struct {
 	// CQ-11修复：音频参数（从AudioSettings读取，不再硬编码）
 	AudioSampleRate int // 音频采样率（默认44100）
 	AudioChannels   int // 音频声道数（默认2）
+
+	// WASAPI 参数
+	UseWASAPI bool // 是否使用 WASAPI loopback 捕获系统音频（默认 true）
+
+	// Core Audio API 参数
+	UseCoreAudio bool // 是否使用 Core Audio API 捕获音频
 }
 
 // ToFormatConfig 转换为FormatConfig
@@ -123,11 +129,14 @@ func (c *RecordingConfig) ToFormatConfig() *FormatConfig {
 		Resolution:      fmt.Sprintf("%dx%d", c.ScreenWidth, c.ScreenHeight),
 		Preset:          c.Preset,
 		CRF:             c.CRF,
-		AudioDevice:     c.AudioOutputDevice,
+		AudioDevice:     c.AudioOutputDevice,  // 系统音频设备（loopback）
+		MicrophoneDevice: c.AudioInputDevice,  // 麦克风设备
 		CaptureMode:     c.CaptureMode,
 		WindowTitle:     c.WindowTitle,
 		AudioSampleRate: c.AudioSampleRate,
 		AudioChannels:   c.AudioChannels,
+		UseWASAPI:       true, // 默认使用 WASAPI loopback 捕获系统音频
+		UseCoreAudio:    c.UseCoreAudio,
 	}
 }
 

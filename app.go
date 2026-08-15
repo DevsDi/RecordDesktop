@@ -267,6 +267,11 @@ func (a *App) StopRecording() (*recording.OutputFileInfo, error)  { return a.rec
 func (a *App) CheckHealth() (*service.HealthCheckResponse, error) { return a.recordingSvc.CheckHealth() }
 func (a *App) GetCurrentOutputDir() string                        { return a.recordingSvc.GetCurrentOutputDir() }
 
+// GetAutoRecordingConfig 获取自动检测的录制配置（自动检测硬件，按最高质量）
+func (a *App) GetAutoRecordingConfig() (*service.AutoVideoConfig, error) {
+	return a.recordingSvc.GetAutoRecordingConfig()
+}
+
 // ============================================================
 // 设备枚举相关API - 委托 DeviceService
 // ============================================================

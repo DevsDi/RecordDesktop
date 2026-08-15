@@ -45,128 +45,11 @@ import type {
 // 创建独立的消息API（可在Vue组件外使用，用于事件回调中的通知）
 const { message: discreteMessage } = createDiscreteApi(['message'])
 
-// ==================== 视频/音频预设类型定义 ====================
+// ==================== 预设类型定义 ====================
 
-/**
- * 视频质量预设接口
- * 包含预设名称、描述和对应的视频参数
- */
-export interface VideoPreset {
-  /** 预设显示标签 */
-  label: string
-  /** 预设唯一标识 */
-  value: string
-  /** 预设功能描述 */
-  description: string
-  /** 预设对应的视频参数 */
-  settings: {
-    /** 分辨率（如 '1080p'） */
-    resolution: string
-    /** 帧率（FPS） */
-    frameRate: number
-    /** 码率（如 '15000k'） */
-    bitrate: string
-    /** CRF 值（0-51，越小质量越高） */
-    crf: number
-    /** FFmpeg 编码预设 */
-    preset: string
-  }
-}
-
-/**
- * 音频质量预设接口
- * 包含预设名称、描述和对应的音频参数
- */
-export interface AudioPreset {
-  /** 预设显示标签 */
-  label: string
-  /** 预设唯一标识 */
-  value: string
-  /** 预设功能描述 */
-  description: string
-  /** 预设对应的音频参数 */
-  settings: {
-    /** 音频码率（如 '192k'） */
-    bitrate: string
-    /** 采样率（Hz） */
-    sampleRate: number
-    /** 声道数（1=单声道，2=立体声） */
-    channels: number
-  }
-}
-
-/**
- * 分辨率预设映射表
- * 将分辨率标识转换为具体的宽高像素值
- */
-export const resolutionMap: Record<string, { width: number; height: number }> = {
-  '720p': { width: 1280, height: 720 },
-  '1080p': { width: 1920, height: 1080 },
-  '1440p': { width: 2560, height: 1440 },
-  '2160p': { width: 3840, height: 2160 }
-}
-
-/**
- * 视频质量预设列表（5个档位）
- * 标清流畅 → 高清推荐 → 高清流畅 → 超清画质 → 4K极致
- */
-export const videoPresetOptions: VideoPreset[] = [
-  {
-    label: '标清流畅',
-    value: 'standard-smooth',
-    description: '720p 30fps，文件小，适合分享',
-    settings: { resolution: '720p', frameRate: 30, bitrate: '5000k', crf: 28, preset: 'veryfast' }
-  },
-  {
-    label: '高清推荐',
-    value: 'hd-recommended',
-    description: '1080p 30fps，平衡质量和大小',
-    settings: { resolution: '1080p', frameRate: 30, bitrate: '10000k', crf: 23, preset: 'fast' }
-  },
-  {
-    label: '高清流畅',
-    value: 'high-quality-smooth',
-    description: '1080p 60fps，流畅录制，平衡质量',
-    settings: { resolution: '1080p', frameRate: 60, bitrate: '15000k', crf: 23, preset: 'medium' }
-  },
-  {
-    label: '超清画质',
-    value: 'ultra-clear',
-    description: '1440p 30fps，高质量录制',
-    settings: { resolution: '1440p', frameRate: 30, bitrate: '20000k', crf: 20, preset: 'slow' }
-  },
-  {
-    label: '4K极致',
-    value: '4k-extreme',
-    description: '2160p 30fps，最高质量录制',
-    settings: { resolution: '2160p', frameRate: 30, bitrate: '30000k', crf: 18, preset: 'slower' }
-  }
-]
-
-/**
- * 音频质量预设列表（3个档位）
- * 标准 → 高质量 → 专业级
- */
-export const audioPresetOptions: AudioPreset[] = [
-  {
-    label: '标准',
-    value: 'standard',
-    description: '128kbps，44.1kHz，立体声，日常使用',
-    settings: { bitrate: '128k', sampleRate: 44100, channels: 2 }
-  },
-  {
-    label: '高质量',
-    value: 'high-quality',
-    description: '192kbps，48kHz，立体声，推荐',
-    settings: { bitrate: '192k', sampleRate: 48000, channels: 2 }
-  },
-  {
-    label: '专业级',
-    value: 'professional',
-    description: '320kbps，48kHz，立体声，最高质量',
-    settings: { bitrate: '320k', sampleRate: 48000, channels: 2 }
-  }
-]
+// 注：用户音视频设置界面已移除，改为后端自动检测硬件并按最高质量录制，
+// 预设相关代码（VideoPreset/AudioPreset/resolutionMap/预设列表/预设方法）已删除。
+// 保留录制控制核心状态与方法（startRecording 等）。
 
 // 录制历史记录接口定义（仅前端使用，后端不存储）
 interface RecordingHistory {
@@ -212,7 +95,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   // 音频设置状态 - 与后端 settings.AudioSettings 结构完全一致
   const audioSettings = ref<BackendAudioSettings>({
-    systemAudioDevice: 'default',
+    systemAudioDevice: 'core_audio',
     microphoneDevice: 'default',
     systemAudioVolume: 100,
     microphoneVolume: 80,
@@ -272,11 +155,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   // ==================== 预设状态定义 ====================
 
-  // 当前选择的视频预设标识（默认：高清流畅）
-  const selectedVideoPreset = ref<string>('ultra-clear')
-
-  // 当前选择的音频预设标识（默认：高质量）
-  const selectedAudioPreset = ref<string>('high-quality')
+  // 注：视频/音频预设状态已移除（用户设置界面已删除，改为后端自动检测）
 
   // 是否正在录制
   const isRecording = ref(false)
@@ -342,43 +221,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   // ==================== 预设相关计算属性 ====================
 
-  /**
-   * 获取当前视频预设对象
-   */
-  const currentVideoPreset = computed<VideoPreset | null>(() => {
-    return videoPresetOptions.find(p => p.value === selectedVideoPreset.value) || null
-  })
-
-  /**
-   * 获取当前音频预设对象
-   */
-  const currentAudioPreset = computed<AudioPreset | null>(() => {
-    return audioPresetOptions.find(p => p.value === selectedAudioPreset.value) || null
-  })
-
-  /**
-   * 获取视频预设的摘要文本（用于界面显示）
-   * 如 "1080p 60fps 15Mbps"
-   */
-  const videoPresetSummaryText = computed(() => {
-    const preset = currentVideoPreset.value
-    if (!preset) return '未知预设'
-    const { resolution, frameRate, bitrate } = preset.settings
-    const bitrateMbps = parseInt(bitrate) / 1000
-    return `${resolution} ${frameRate}fps ${bitrateMbps}Mbps`
-  })
-
-  /**
-   * 获取音频预设的摘要文本（用于界面显示）
-   * 如 "192kbps 48kHz 立体声"
-   */
-  const audioPresetSummaryText = computed(() => {
-    const preset = currentAudioPreset.value
-    if (!preset) return '未知预设'
-    const { bitrate, sampleRate, channels } = preset.settings
-    const channelText = channels === 1 ? '单声道' : '立体声'
-    return `${bitrate} ${sampleRate / 1000}kHz ${channelText}`
-  })
+  // 注：预设相关计算属性已移除（视频/音频预设界面已删除）
 
   // 获取当前主题（从通用设置中读取）
   const currentTheme = computed<ThemeType>(() => {
@@ -468,65 +311,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   // ==================== 操作方法（Actions） ====================
 
-  /**
-   * 应用视频预设
-   * 根据预设标识自动配置所有视频参数
-   * @param presetValue - 预设标识（如 'high-quality-smooth'）
-   */
-  async function applyVideoPreset(presetValue: string) {
-    const preset = videoPresetOptions.find(p => p.value === presetValue)
-    if (!preset) {
-      console.warn('未找到视频预设:', presetValue)
-      return
-    }
-
-    // 获取分辨率对应的宽高
-    const resolution = resolutionMap[preset.settings.resolution]
-    if (!resolution) {
-      console.warn('未找到分辨率映射:', preset.settings.resolution)
-      return
-    }
-
-    // 更新预设状态
-    selectedVideoPreset.value = presetValue
-
-    // 应用预设参数到视频设置
-    await updateVideoSettings({
-      width: resolution.width,
-      height: resolution.height,
-      frameRate: preset.settings.frameRate,
-      bitrate: preset.settings.bitrate,
-      crf: preset.settings.crf,
-      preset: preset.settings.preset
-    })
-
-    console.log(`[预设] 已应用视频预设: ${preset.label}`)
-  }
-
-  /**
-   * 应用音频预设
-   * 根据预设标识自动配置所有音频编码参数
-   * @param presetValue - 预设标识（如 'high-quality'）
-   */
-  async function applyAudioPreset(presetValue: string) {
-    const preset = audioPresetOptions.find(p => p.value === presetValue)
-    if (!preset) {
-      console.warn('未找到音频预设:', presetValue)
-      return
-    }
-
-    // 更新预设状态
-    selectedAudioPreset.value = presetValue
-
-    // 应用预设参数到音频设置
-    await updateAudioSettings({
-      bitrate: preset.settings.bitrate,
-      sampleRate: preset.settings.sampleRate,
-      channels: preset.settings.channels
-    })
-
-    console.log(`[预设] 已应用音频预设: ${preset.label}`)
-  }
+  // 注：视频/音频预设应用方法已移除（用户设置界面已删除，改为后端自动检测）
 
   // 更新视频设置并同步到后端
   async function updateVideoSettings(settings: Partial<BackendVideoSettings>) {
@@ -618,11 +403,6 @@ export const useSettingsStore = defineStore('settings', () => {
   // 设置视频编码器
   async function setVideoEncoder(encoder: string) {
     await updateVideoSettings({ encoder })
-  }
-
-  // 设置视频预设
-  async function setVideoPreset(preset: string) {
-    await updateVideoSettings({ preset })
   }
 
   // 设置CRF值
@@ -776,16 +556,22 @@ export const useSettingsStore = defineStore('settings', () => {
   /**
    * 开始录制
    * 调用后端API开始录制，传入用户配置的录制参数
+   * 系统音频设备为 'core_audio' 时使用 Core Audio API 捕获，否则使用 dshow 捕获
    */
   async function startRecording() {
     try {
+      // 判断系统音频是否使用 Core Audio API 模式
+      const isCoreAudio = audioSettings.value.systemAudioDevice === 'core_audio'
+      // Core Audio 模式下 audioOutput 传 'default'，dshow 模式传设备名称
+      const audioOutputValue = isCoreAudio ? 'default' : (audioSettings.value.systemAudioDevice || '')
+
       // 构建录制请求参数，从当前设置中读取
       const req: RecordingRequest = {
         fps: recordingSettings.value.frameRate,
         format: outputSettings.value.format,
         screenDevice: '',  // 由UI层设置或使用默认值
         audioInput: audioSettings.value.microphoneDevice || '',
-        audioOutput: audioSettings.value.systemAudioDevice || '',
+        audioOutput: audioOutputValue,
         captureMode: recordingSettings.value.mode,
         windowTitle: ''
       }
@@ -892,7 +678,7 @@ export const useSettingsStore = defineStore('settings', () => {
         pixelFormat: 'yuv420p'
       }
       audioSettings.value = {
-        systemAudioDevice: 'default',
+        systemAudioDevice: 'core_audio',
         microphoneDevice: 'default',
         systemAudioVolume: 100,
         microphoneVolume: 80,
@@ -932,7 +718,7 @@ export const useSettingsStore = defineStore('settings', () => {
   // 重置音频设置为默认值
   async function resetAudioSettings() {
     await updateAudioSettings({
-      systemAudioDevice: 'default',
+      systemAudioDevice: 'core_audio',
       microphoneDevice: 'default',
       systemAudioVolume: 100,
       microphoneVolume: 80,
@@ -1346,10 +1132,6 @@ export const useSettingsStore = defineStore('settings', () => {
     recordingState,
     recordingInfo,
 
-    // 预设状态
-    selectedVideoPreset,
-    selectedAudioPreset,
-
     // 计算属性
     videoResolutionText,
     videoSettingsSummary,
@@ -1371,12 +1153,6 @@ export const useSettingsStore = defineStore('settings', () => {
     canResumeRecording,
     canStopRecording,
 
-    // 预设计算属性
-    currentVideoPreset,
-    currentAudioPreset,
-    videoPresetSummaryText,
-    audioPresetSummaryText,
-
     // 后端同步方法
     loadSettingsFromBackend,
 
@@ -1385,7 +1161,6 @@ export const useSettingsStore = defineStore('settings', () => {
     setResolution,
     setVideoBitrate,
     setVideoEncoder,
-    setVideoPreset,
     setVideoCRF,
     resetVideoSettings,
 
@@ -1400,10 +1175,6 @@ export const useSettingsStore = defineStore('settings', () => {
     setSampleRate,
     setChannels,
     resetAudioSettings,
-
-    // 预设方法
-    applyVideoPreset,
-    applyAudioPreset,
 
     // 录制设置方法
     updateRecordingSettings,

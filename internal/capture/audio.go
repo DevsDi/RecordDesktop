@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"RecordDesktop/internal/audio"
 	"RecordDesktop/internal/ffmpeg"
 )
 
@@ -45,6 +46,7 @@ type AudioCaptureConfig struct {
 	Channels         int              `json:"channels"`           // 声道数（默认2）
 	OutputPath       string           `json:"output_path"`        // 输出文件路径
 	OutputFormat     string           `json:"output_format"`      // 输出格式：wav, aac, mp3
+	UseWASAPI        bool             `json:"use_wasapi"`         // 是否使用 WASAPI loopback 捕获系统音频
 }
 
 // AudioCaptureSession 音频捕获会话
@@ -86,6 +88,75 @@ func (ac *AudioCapture) ListAudioDevices() ([]AudioDevice, error) {
 
 	devices := parseAudioDevices(string(output))
 	return devices, nil
+}
+
+// ListWASAPIDevices 枚举 WASAPI 音频设备
+// 通过 FFmpeg 的 wasapi 输入格式获取系统中所有音频设备
+// WASAPI 是 Windows 的现代音频 API，支持 loopback（系统音频捕获）
+func (ac *AudioCapture) ListWASAPIDevices() ([]AudioDevice, error) {
+	cmd := exec.Command("ffmpeg", "-list_devices", "true", "-f", "wasapi", "-i", "dummy")
+	output, err := cmd.CombinedOutput()
+	// WASAPI 列出设备时会返回非零退出码，这是正常行为
+	if err != nil && len(output) == 0 {
+		// WASAPI 不可用，返回空列表
+		return []AudioDevice{}, nil
+	}
+
+	devices := parseWASAPIDevices(string(output))
+	return devices, nil
+}
+
+// parseWASAPIDevices 解析 WASAPI 设备列表
+// FFmpeg WASAPI 设备列表输出格式示例:
+//   [wasapi] @device_id_{xxx} [设备名称]
+//   [wasapi] @device_id_{xxx} [Loopback: 设备名称]
+func parseWASAPIDevices(output string) []AudioDevice {
+	var devices []AudioDevice
+	lines := strings.Split(output, "\n")
+
+	// 匹配 WASAPI 设备行的正则表达式
+	// 格式: @device_id_{xxx} [设备名称] 或 @device_id_{xxx} [Loopback: 设备名称]
+	wasapiRegex := regexp.MustCompile(`@device_id_\{([^}]+)\}\s+\[(.+?)\]`)
+
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+
+		// 检查是否包含 wasapi 设备信息
+		if !strings.Contains(line, "wasapi") {
+			continue
+		}
+
+		matches := wasapiRegex.FindStringSubmatch(line)
+		if len(matches) < 3 {
+			continue
+		}
+
+		deviceID := matches[1]
+		deviceName := matches[2]
+
+		// 判断是否为 Loopback 设备（系统音频输出捕获）
+		isLoopback := false
+		if strings.Contains(deviceName, "Loopback:") {
+			isLoopback = true
+			// 去掉 "Loopback: " 前缀
+			deviceName = strings.TrimPrefix(deviceName, "Loopback: ")
+		}
+
+		deviceType := "audio_input"
+		if isLoopback {
+			deviceType = "audio_output"
+		}
+
+		device := AudioDevice{
+			Name:          deviceName,
+			AlternateName: fmt.Sprintf("@device_id_{%s}", deviceID),
+			DeviceType:    deviceType,
+			IsLoopback:    isLoopback,
+		}
+		devices = append(devices, device)
+	}
+
+	return devices
 }
 
 // parseAudioDevices 解析 FFmpeg dshow 设备列表输出
@@ -403,20 +474,28 @@ func (s *AudioCaptureSession) buildFFmpegArgs() []string {
 }
 
 // buildSystemAudioArgs 构建系统音频捕获参数
-// 使用 dshow 设备捕获系统音频输出（loopback）
+// 优先使用 WASAPI loopback 捕获系统音频，兼容性更好
+// 回退到 dshow 设备捕获（需要 Stereo Mix 等设备支持）
 // SE-03修复：清理设备名称，防止命令注入
 func (s *AudioCaptureSession) buildSystemAudioArgs(args []string) []string {
 	config := s.config
 
-	// SE-03修复：清理设备名称
-	sanitizedDevice := ffmpeg.SanitizeDeviceName(config.SystemDevice)
-
-	// 输入参数：使用 dshow 捕获系统音频
-	args = append(args,
-		"-f", "dshow",
-		"-audio_buffer_size", "50", // 减小缓冲区降低延迟（毫秒）
-		"-i", fmt.Sprintf("audio=%s", sanitizedDevice),
-	)
+	// 优先使用 WASAPI loopback
+	if config.UseWASAPI || config.SystemDevice == "default" {
+		// WASAPI loopback 捕获系统音频输出
+		args = append(args,
+			"-f", "wasapi",
+			"-i", "audio=loopback",
+		)
+	} else {
+		// 回退到 dshow
+		sanitizedDevice := ffmpeg.SanitizeDeviceName(config.SystemDevice)
+		args = append(args,
+			"-f", "dshow",
+			"-audio_buffer_size", "50",
+			"-i", fmt.Sprintf("audio=%s", sanitizedDevice),
+		)
+	}
 
 	// 音频编码参数
 	args = append(args,
@@ -468,6 +547,7 @@ func (s *AudioCaptureSession) buildMicrophoneArgs(args []string) []string {
 
 // buildMixedAudioArgs 构建混合音频捕获参数
 // 将系统音频和麦克风输入通过 amix 滤镜混合为单路音频流
+// 系统音频优先使用 WASAPI loopback，回退到 dshow
 // SE-03修复：清理设备名称，防止命令注入
 func (s *AudioCaptureSession) buildMixedAudioArgs(args []string) []string {
 	config := s.config
@@ -477,12 +557,21 @@ func (s *AudioCaptureSession) buildMixedAudioArgs(args []string) []string {
 
 	// 输入1：系统音频（如果配置了）
 	if hasSystem {
-		sanitizedDevice := ffmpeg.SanitizeDeviceName(config.SystemDevice)
-		args = append(args,
-			"-f", "dshow",
-			"-audio_buffer_size", "50",
-			"-i", fmt.Sprintf("audio=%s", sanitizedDevice),
-		)
+		if config.UseWASAPI || config.SystemDevice == "default" {
+			// WASAPI loopback 捕获系统音频
+			args = append(args,
+				"-f", "wasapi",
+				"-i", "audio=loopback",
+			)
+		} else {
+			// 回退到 dshow
+			sanitizedDevice := ffmpeg.SanitizeDeviceName(config.SystemDevice)
+			args = append(args,
+				"-f", "dshow",
+				"-audio_buffer_size", "50",
+				"-i", fmt.Sprintf("audio=%s", sanitizedDevice),
+			)
+		}
 	}
 
 	// 输入2：麦克风（如果配置了）
@@ -571,4 +660,97 @@ func (s *AudioCaptureSession) buildOutputArgs(args []string) []string {
 
 	args = append(args, config.OutputPath)
 	return args
+}
+
+// ============================================================
+// Core Audio API 集成
+// 使用 Windows Core Audio API (WASAPI loopback) 捕获系统音频
+// 不依赖 FFmpeg 的音频捕获功能
+// ============================================================
+
+// CaptureSystemAudioWithCoreAudio 使用 Core Audio API 捕获系统音频
+// 输出为 WAV 文件
+// 返回 CoreAudioCapture 实例（需要调用方在完成后调用 Close 释放资源）
+func (ac *AudioCapture) CaptureSystemAudioWithCoreAudio(config AudioCaptureConfig) (*audio.CoreAudioCapture, error) {
+	// 创建 CoreAudio 捕获实例
+	coreAudio, err := audio.NewCoreAudioCapture()
+	if err != nil {
+		return nil, fmt.Errorf("创建CoreAudio实例失败: %w", err)
+	}
+
+	// 初始化
+	if err := coreAudio.Initialize(); err != nil {
+		coreAudio.Close()
+		return nil, fmt.Errorf("初始化CoreAudio失败: %w", err)
+	}
+
+	// 开始捕获
+	if err := coreAudio.StartCapture(); err != nil {
+		coreAudio.Close()
+		return nil, fmt.Errorf("启动CoreAudio捕获失败: %w", err)
+	}
+
+	log.Printf("[CoreAudio] 系统音频捕获已启动")
+	return coreAudio, nil
+}
+
+// WriteCoreAudioToWAV 使用 Core Audio 捕获系统音频并写入 WAV 文件
+// 该方法会阻塞直到调用 stopFn 或发生错误
+// config: 音频捕获配置
+// stopFn: 返回的函数用于停止捕获
+func (ac *AudioCapture) WriteCoreAudioToWAV(config AudioCaptureConfig) (stopFn func(), err error) {
+	// 创建 CoreAudio 捕获实例
+	coreAudio, err := audio.NewCoreAudioCapture()
+	if err != nil {
+		return nil, fmt.Errorf("创建CoreAudio实例失败: %w", err)
+	}
+
+	// 初始化
+	if err := coreAudio.Initialize(); err != nil {
+		coreAudio.Close()
+		return nil, fmt.Errorf("初始化CoreAudio失败: %w", err)
+	}
+
+	// 获取音频格式
+	format := coreAudio.GetFormat()
+	if format == nil {
+		coreAudio.Close()
+		return nil, fmt.Errorf("获取音频格式失败")
+	}
+
+	// 创建 WAV 写入器
+	wavWriter, err := audio.NewWAVWriter(config.OutputPath, format)
+	if err != nil {
+		coreAudio.Close()
+		return nil, fmt.Errorf("创建WAV写入器失败: %w", err)
+	}
+
+	// 开始捕获
+	if err := coreAudio.StartCapture(); err != nil {
+		wavWriter.Close()
+		coreAudio.Close()
+		return nil, fmt.Errorf("启动CoreAudio捕获失败: %w", err)
+	}
+
+	log.Printf("[CoreAudio] 开始写入WAV文件: %s", config.OutputPath)
+
+	// 启动捕获循环（在后台 goroutine 中运行）
+	go coreAudio.CaptureLoop(func(data []byte) {
+		if err := wavWriter.Write(data); err != nil {
+			log.Printf("[CoreAudio] 写入WAV数据失败: %v", err)
+		}
+	})
+
+	// 返回停止函数
+	stopFn = func() {
+		coreAudio.StopCapture()
+		coreAudio.Close()
+		if err := wavWriter.Close(); err != nil {
+			log.Printf("[CoreAudio] 关闭WAV文件失败: %v", err)
+		}
+		log.Printf("[CoreAudio] WAV文件写入完成: %s (大小: %d字节)",
+			config.OutputPath, wavWriter.GetDataSize())
+	}
+
+	return stopFn, nil
 }

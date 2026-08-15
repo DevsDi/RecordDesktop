@@ -24,6 +24,8 @@ export function GetAudioOutputDevices():Promise<Array<capture.Device>>;
 
 export function GetAudioSettings():Promise<settings.AudioSettings>;
 
+export function GetAutoRecordingConfig():Promise<service.AutoVideoConfig>;
+
 export function GetAvailableEncoders():Promise<Array<ffmpeg.EncoderInfo>>;
 
 export function GetCurrentOutputDir():Promise<string>;

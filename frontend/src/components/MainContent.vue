@@ -6,8 +6,6 @@
 
 import { ref, onMounted, watch } from 'vue'
 import {
-  NTabs,
-  NTabPane,
   NButton,
   NText,
   NTag,
@@ -17,17 +15,22 @@ import {
   useMessage
 } from 'naive-ui'
 import { useSettingsStore } from '../stores/settings'
-import { OpenFile, OpenFolder, GetHotkeyRegistrationErrors, ClearHotkeyRegistrationErrors } from '../../wailsjs/go/main/App'
-import VideoSettings from './VideoSettings.vue'
-import AudioSettings from './AudioSettings.vue'
+import { OpenFile, OpenFolder, GetHotkeyRegistrationErrors, ClearHotkeyRegistrationErrors, GetAutoRecordingConfig } from '../../wailsjs/go/main/App'
 import { formatFileSize } from '../utils/format'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 
 const settingsStore = useSettingsStore()
 const message = useMessage()
 
-// 当前激活的标签页
-const activeTab = ref('video')
+// 自动检测的录制配置信息（后端检测硬件后返回的最高质量配置）
+const autoConfig = ref<{
+  width: number
+  height: number
+  fps: number
+  encoder: string
+  bitrate: string
+} | null>(null)
+
 // 录制操作加载状态
 const isRecordingLoading = ref(false)
 // 面板显示状态（通过热键切换）
@@ -88,6 +91,22 @@ function getRecordingStateType(state: string): 'success' | 'warning' | 'error' |
     stopping: 'info'
   }
   return typeMap[state] || 'default'
+}
+
+/**
+ * 获取编码器显示名称（将 FFmpeg 编码器标识转换为中文友好名称）
+ * @param encoder - FFmpeg 编码器标识（如 'h264_nvenc'）
+ * @returns 编码器中文显示名称
+ */
+function getEncoderDisplayName(encoder: string): string {
+  const map: Record<string, string> = {
+    'h264_nvenc': 'H.264 (NVIDIA硬件)',
+    'hevc_nvenc': 'H.265 (NVIDIA硬件)',
+    'h264_qsv': 'H.264 (Intel QSV)',
+    'h264_amf': 'H.264 (AMD硬件)',
+    'libx264': 'H.264 (软件)'
+  }
+  return map[encoder] || encoder
 }
 
 // ==================== 录制状态监听 ====================
@@ -228,6 +247,14 @@ onMounted(async () => {
     await settingsStore.loadSettingsFromBackend()
   } catch (error) {
     console.error('从后端加载设置失败，使用本地设置:', error)
+  }
+
+  // 获取自动检测的录制配置信息
+  try {
+    autoConfig.value = await GetAutoRecordingConfig()
+    console.log('[自动检测] 录制配置:', autoConfig.value)
+  } catch (error) {
+    console.error('获取自动检测配置失败:', error)
   }
 
   // E-05修复：查询启动时热键注册失败的状态
@@ -398,23 +425,14 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- ==================== 设置标签页 ==================== -->
-    <div class="tabs-section">
-      <n-tabs v-model:value="activeTab" type="line" animated>
-        <!-- 视频设置标签页 -->
-        <n-tab-pane name="video" tab="视频设置">
-          <div class="tab-content">
-            <VideoSettings />
-          </div>
-        </n-tab-pane>
-
-        <!-- 音频设置标签页 -->
-        <n-tab-pane name="audio" tab="音频设置">
-          <div class="tab-content">
-            <AudioSettings />
-          </div>
-        </n-tab-pane>
-      </n-tabs>
+    <!-- ==================== 自动检测信息显示 ==================== -->
+    <div class="preset-section" v-if="autoConfig">
+      <div class="preset-row">
+        <span class="preset-label">自动检测</span>
+        <span class="auto-config-text">
+          {{ autoConfig.width }}x{{ autoConfig.height }} · {{ autoConfig.fps }}fps · {{ getEncoderDisplayName(autoConfig.encoder) }} · {{ autoConfig.bitrate }}
+        </span>
+      </div>
     </div>
 
     <!-- ==================== 底部状态栏 ==================== -->
@@ -444,8 +462,8 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   padding: 0 16px;
-  height: 48px;
-  min-height: 48px;
+  height: 32px;
+  min-height: 32px;
   border-bottom: 1px solid var(--n-border-color, #efeff5);
   background: var(--n-color, #fff);
 }
@@ -457,7 +475,7 @@ onMounted(async () => {
 }
 
 .app-title {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.5px;
   color: var(--n-text-color-1, #333);
@@ -473,8 +491,8 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 16px;
-  min-height: 40px;
+  padding: 2px 12px;
+  min-height: 28px;
   border-bottom: 1px solid var(--n-border-color, #efeff5);
   background: var(--n-color, #fff);
 }
@@ -514,8 +532,13 @@ onMounted(async () => {
 }
 
 /* ==================== 录制控制面板 ==================== */
+/* 录制控制面板 - 占据剩余空间，内容垂直居中 */
 .recording-panel {
-  padding: 12px 16px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--n-border-color, #efeff5);
   background: var(--n-color, #fff);
 }
@@ -545,7 +568,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 600;
   font-family: monospace;
   color: var(--n-text-color-1, #333);
@@ -566,40 +589,43 @@ onMounted(async () => {
 }
 
 .start-recording-btn {
-  min-width: 200px;
-  height: 44px;
-  font-size: 16px;
+  min-width: 120px;
+  height: 32px;
+  font-size: 13px;
   font-weight: 600;
   border-radius: 8px;
 }
 
-/* ==================== 标签页区域 ==================== */
-.tabs-section {
-  flex: 1;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
+/* ==================== 自动检测信息区域 ==================== */
+.preset-section {
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--n-border-color, #efeff5);
   background: var(--n-color, #fff);
-}
-
-.tabs-section :deep(.n-tabs) {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
-.tabs-section :deep(.n-tabs-nav) {
-  padding: 0 16px;
   flex-shrink: 0;
 }
 
-.tabs-section :deep(.n-tab-pane) {
-  flex: 1;
-  overflow: auto;
+.preset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
 }
 
-.tab-content {
-  padding: 12px 16px;
+.preset-label {
+  font-size: 11px;
+  color: var(--n-text-color-3, #999);
+  white-space: nowrap;
+}
+
+.auto-config-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--n-text-color-1, #333);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ==================== 底部状态栏 ==================== */
@@ -607,18 +633,25 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 16px;
-  min-height: 32px;
+  padding: 2px 12px;
+  min-height: 24px;
   border-top: 1px solid var(--n-border-color, #efeff5);
   background: var(--n-color, #fff);
 }
 
 .hotkey-hint {
+  flex: 1;
+  min-width: 0;
   font-size: 11px;
   color: var(--n-text-color-3, #999);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .version-text {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 11px;
   color: var(--n-text-color-3, #999);
 }

@@ -32,13 +32,20 @@ type FormatConfig struct {
 	CRF         int          // CRF质量值 (0-51, 越小质量越高)
 
 	// 设备和捕获模式参数
-	AudioDevice  string // 音频设备名称（dshow设备名，为空时不添加音频输入）
-	CaptureMode  string // 捕获模式：fullscreen/window
-	WindowTitle  string // 窗口标题（窗口模式使用）
+	AudioDevice      string // 系统音频设备名称（dshow设备名，为空时不添加音频输入）
+	MicrophoneDevice string // 麦克风设备名称（dshow设备名，为空时不添加麦克风输入）
+	CaptureMode      string // 捕获模式：fullscreen/window
+	WindowTitle      string // 窗口标题（窗口模式使用）
 
 	// 音频参数（CQ-11：从AudioSettings读取，不再硬编码）
 	AudioSampleRate int // 音频采样率（默认44100）
 	AudioChannels   int // 音频声道数（默认2）
+
+	// WASAPI 参数
+	UseWASAPI bool // 是否使用 WASAPI loopback 捕获系统音频（默认 true）
+
+	// Core Audio API 参数
+	UseCoreAudio bool // 是否使用 Core Audio API 捕获音频（由外部 pipe 输入，不使用 FFmpeg 内置音频捕获）
 }
 
 // BuildFFmpegArgs 构建FFmpeg命令行参数
@@ -50,46 +57,132 @@ func (c *FormatConfig) BuildFFmpegArgs() []string {
 	// 视频输入参数 - 根据捕获模式构建
 	args = c.buildVideoInputArgs(args)
 
-	// SE-02/CQ-12修复：音频输入参数 - 使用用户选择的设备，清理设备名称防止注入
-	// 不再硬编码默认设备"virtual-audio-capturer"，由调用方确保AudioDevice已设置
+	// SE-02/CQ-12修复：音频输入参数 - 支持系统音频和麦克风双路输入
+	// 系统音频优先使用 WASAPI loopback，回退到 dshow
 	// 忽略无效的设备名（如"default"、"enabled"等非实际设备名）
-	if c.AudioDevice != "" && c.AudioDevice != "default" && c.AudioDevice != "enabled" {
-		sanitizedDevice := SanitizeDeviceName(c.AudioDevice)
+	hasSystemAudio := false
+	hasMicrophone := false
+
+	// Core Audio API 模式下，音频由外部 pipe 输入，FFmpeg 不添加内置音频捕获参数
+	if !c.UseCoreAudio {
+		// 系统音频输入（loopback）
+		if c.AudioDevice != "" && c.AudioDevice != "enabled" {
+			// 使用 WASAPI loopback 或 dshow
+			if c.UseWASAPI || c.AudioDevice == "default" {
+				// WASAPI loopback 捕获系统音频输出
+				args = append(args,
+					"-f", "wasapi",
+					"-i", "audio=loopback",
+				)
+				hasSystemAudio = true
+			} else {
+				// 回退到 dshow
+				sanitizedDevice := SanitizeDeviceName(c.AudioDevice)
+				args = append(args,
+					"-f", "dshow", // DirectShow音频捕获
+					"-i", fmt.Sprintf("audio=%s", sanitizedDevice),
+				)
+				hasSystemAudio = true
+			}
+		}
+
+		// 麦克风输入
+		if c.MicrophoneDevice != "" && c.MicrophoneDevice != "default" && c.MicrophoneDevice != "enabled" {
+			sanitizedDevice := SanitizeDeviceName(c.MicrophoneDevice)
+			args = append(args,
+				"-f", "dshow", // DirectShow音频捕获
+				"-i", fmt.Sprintf("audio=%s", sanitizedDevice),
+			)
+			hasMicrophone = true
+		}
+
+		// 如果同时有系统音频和麦克风，使用 amix 滤镜混合
+		if hasSystemAudio && hasMicrophone {
+			args = append(args, "-filter_complex", "[0:a][1:a]amix=inputs=2:duration=longest")
+		}
+	}
+
+	// 视频编码参数 - 根据编码器类型设置正确的 preset 和 质量参数
+	// 修复：NVENC/AMF/QSV 等硬件编码器不支持 libx264 的 preset 值（如 faster）和 crf 参数
+	args = append(args, "-c:v", c.VideoCodec)
+
+	switch {
+	case isNVENCEncoder(c.VideoCodec):
+		// NVIDIA NVENC：preset 映射为 p1-p7，质量参数使用 cq（不支持 crf）
 		args = append(args,
-			"-f", "dshow", // DirectShow音频捕获
-			"-i", fmt.Sprintf("audio=%s", sanitizedDevice),
+			"-preset", mapNVIDIApreset(c.Preset),
+			"-rc", "vbr",
+			"-cq", fmt.Sprintf("%d", c.CRF),
+		)
+		if c.VideoBitrate != "" {
+			args = append(args,
+				"-b:v", c.VideoBitrate,
+				"-maxrate", c.VideoBitrate,
+				"-bufsize", c.VideoBitrate,
+			)
+		}
+
+	case isAMFEncoder(c.VideoCodec):
+		// AMD AMF：质量参数使用 speed/balanced/quality，量化参数使用 qp_i/qp_p
+		args = append(args,
+			"-quality", mapAMFQuality(c.Preset),
+			"-rc", "vbr_latency",
+			"-qp_i", fmt.Sprintf("%d", c.CRF),
+			"-qp_p", fmt.Sprintf("%d", c.CRF),
+		)
+		if c.VideoBitrate != "" {
+			args = append(args, "-b:v", c.VideoBitrate)
+		}
+
+	case isQSVEncoder(c.VideoCodec):
+		// Intel QuickSync：preset 保留原名，质量参数使用 global_quality
+		args = append(args,
+			"-preset", c.Preset,
+			"-global_quality", fmt.Sprintf("%d", c.CRF),
+			"-look_ahead", "1",
+		)
+		if c.VideoBitrate != "" {
+			args = append(args, "-b:v", c.VideoBitrate)
+		}
+
+	default:
+		// 软件编码器（libx264/libx265 等）：preset 和 crf 保持原行为不变
+		args = append(args,
+			"-b:v", c.VideoBitrate,
+			"-preset", c.Preset,
+			"-crf", fmt.Sprintf("%d", c.CRF),
 		)
 	}
 
-	// 视频编码参数
-	args = append(args,
-		"-c:v", c.VideoCodec,
-		"-b:v", c.VideoBitrate,
-		"-preset", c.Preset,
-		"-crf", fmt.Sprintf("%d", c.CRF),
-		"-pix_fmt", "yuv420p", // 像素格式，确保兼容性
-	)
+	// 像素格式，确保兼容性
+	args = append(args, "-pix_fmt", "yuv420p")
 
 	// 分辨率缩放（如果需要）
 	if c.Resolution != "" {
 		args = append(args, "-s", c.Resolution)
 	}
 
-	// CQ-11修复：音频编码参数 - 从配置读取采样率和声道数，不再硬编码44100/2
-	sampleRate := c.AudioSampleRate
-	if sampleRate <= 0 {
-		sampleRate = constants.DefaultAudioSampleRate
+	// 音频编码参数
+	if c.UseCoreAudio {
+		// Core Audio 模式下，FFmpeg 不录制音频（由 Core Audio API 独立捕获），明确禁用音频输出
+		args = append(args, "-an")
+	} else {
+		// CQ-11修复：音频编码参数 - 从配置读取采样率和声道数，不再硬编码44100/2
+		sampleRate := c.AudioSampleRate
+		if sampleRate <= 0 {
+			sampleRate = constants.DefaultAudioSampleRate
+		}
+		channels := c.AudioChannels
+		if channels <= 0 {
+			channels = constants.DefaultAudioChannels
+		}
+		args = append(args,
+			"-c:a", c.AudioCodec,
+			"-b:a", c.AudioBitrate,
+			"-ar", fmt.Sprintf("%d", sampleRate),
+			"-ac", fmt.Sprintf("%d", channels),
+		)
 	}
-	channels := c.AudioChannels
-	if channels <= 0 {
-		channels = constants.DefaultAudioChannels
-	}
-	args = append(args,
-		"-c:a", c.AudioCodec,
-		"-b:a", c.AudioBitrate,
-		"-ar", fmt.Sprintf("%d", sampleRate),
-		"-ac", fmt.Sprintf("%d", channels),
-	)
 
 	// 格式特定参数
 	switch c.Format {
@@ -252,4 +345,31 @@ func getScreenResolution() (int, int) {
 	height, _, _ := getSystemMetrics.Call(1)
 
 	return int(width), int(height)
+}
+
+// isNVENCEncoder 判断是否为 NVIDIA NVENC 硬件编码器
+func isNVENCEncoder(encoder string) bool {
+	switch strings.ToLower(encoder) {
+	case string(EncoderNVENC), string(EncoderNVENCHEVC):
+		return true
+	}
+	return false
+}
+
+// isAMFEncoder 判断是否为 AMD AMF 硬件编码器
+func isAMFEncoder(encoder string) bool {
+	switch strings.ToLower(encoder) {
+	case string(EncoderAMF), string(EncoderAMFHEVC):
+		return true
+	}
+	return false
+}
+
+// isQSVEncoder 判断是否为 Intel QuickSync 硬件编码器
+func isQSVEncoder(encoder string) bool {
+	switch strings.ToLower(encoder) {
+	case string(EncoderQSV), string(EncoderQSVHEVC):
+		return true
+	}
+	return false
 }

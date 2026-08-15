@@ -38,6 +38,10 @@ export function GetAudioSettings() {
   return window['go']['main']['App']['GetAudioSettings']();
 }
 
+export function GetAutoRecordingConfig() {
+  return window['go']['main']['App']['GetAutoRecordingConfig']();
+}
+
 export function GetAvailableEncoders() {
   return window['go']['main']['App']['GetAvailableEncoders']();
 }
