@@ -45,7 +45,7 @@ RecordDesktop 是一款基于 Go + Wails + FFmpeg + Vue3 技术栈开发的 Wind
 
 ### 第一步：启动应用
 
-双击 `RecordDesktop.exe` 启动应用程序。启动后，应用会在系统托盘显示图标，同时在屏幕右侧显示控制面板。
+双击 `RecordDesktop.exe` 启动应用程序。启动后，应用会在屏幕右侧显示控制面板。
 
 ### 第二步：配置录制参数
 

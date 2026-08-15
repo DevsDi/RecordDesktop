@@ -507,7 +507,6 @@ interface GeneralSettings {
   theme: string                   // 主题: "light" | "dark" | "system"
   autoStart: boolean              // 开机自启
   minimizeOnStart: boolean        // 启动时最小化
-  minimizeToTray: boolean         // 关闭时最小化到托盘
   showNotifications: boolean      // 显示通知
   checkUpdates: boolean           // 检查更新
 }

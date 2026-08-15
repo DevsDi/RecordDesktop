@@ -4,19 +4,15 @@
  * 单栏标签页布局，去掉左侧菜单，所有功能通过 Tabs 切换
  */
 
-import { ref, onMounted, watch } from 'vue'
+import { ref, onMounted } from 'vue'
 import {
   NButton,
-  NText,
   NTag,
   NTooltip,
-  NAlert,
-  NSpace,
   useMessage
 } from 'naive-ui'
 import { useSettingsStore } from '../stores/settings'
-import { OpenFile, OpenFolder, GetHotkeyRegistrationErrors, ClearHotkeyRegistrationErrors, GetAutoRecordingConfig, MinimiseWindow } from '../../wailsjs/go/main/App'
-import { formatFileSize } from '../utils/format'
+import { GetHotkeyRegistrationErrors, ClearHotkeyRegistrationErrors, GetAutoRecordingConfig } from '../../wailsjs/go/main/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 
 const settingsStore = useSettingsStore()
@@ -36,27 +32,15 @@ const isRecordingLoading = ref(false)
 // 面板显示状态（通过热键切换）
 const isPanelVisible = ref(true)
 
-// ==================== 录制完成提示状态 ====================
-
-/** 是否显示录制完成提示 */
-const showCompletionAlert = ref(false)
-/** 最近完成的录制文件信息 */
-const lastCompletedFile = ref<{
-  fileName: string
-  filePath: string
-  fileSize: number
-  duration: string
-} | null>(null)
-
 // ==================== 工具函数 ====================
 
 /**
  * 截断路径显示（中间截断，最多显示指定字符数）
  * @param path - 完整路径
- * @param maxLength - 最大显示字符数（默认20，适配360px窄窗口）
+ * @param maxLength - 最大显示字符数（默认22，适配330px扁平窗口）
  * @returns 截断后的路径字符串
  */
-function truncatePath(path: string, maxLength: number = 20): string {
+function truncatePath(path: string, maxLength: number = 22): string {
   if (!path || path.length <= maxLength) return path
   const prefixLen = Math.floor((maxLength - 3) / 2)
   const suffixLen = maxLength - 3 - prefixLen
@@ -109,29 +93,6 @@ function getEncoderDisplayName(encoder: string): string {
   return map[encoder] || encoder
 }
 
-// ==================== 录制状态监听 ====================
-
-/**
- * 监听录制状态变化，当录制完成时（从录制中/暂停变为idle）记录完成信息
- */
-watch(
-  () => settingsStore.recordingState,
-  (newState, oldState) => {
-    if (newState === 'idle' && oldState !== 'idle' && oldState !== undefined) {
-      if (settingsStore.recordingHistory.length > 0) {
-        const latest = settingsStore.recordingHistory[0]
-        lastCompletedFile.value = {
-          fileName: latest.fileName,
-          filePath: latest.filePath,
-          fileSize: latest.fileSize,
-          duration: latest.duration
-        }
-        showCompletionAlert.value = true
-      }
-    }
-  }
-)
-
 // ==================== 录制控制方法 ====================
 
 /**
@@ -142,8 +103,6 @@ async function handleStartRecording() {
   try {
     await settingsStore.startRecording()
     message.success('录制已开始')
-    // 录制成功后最小化窗口（避免录制到应用自身），通过系统托盘控制
-    MinimiseWindow()
   } catch (error: any) {
     message.error(`开始录制失败: ${error.message || error}`)
   } finally {
@@ -196,52 +155,6 @@ async function handleStopRecording() {
   }
 }
 
-// ==================== 录制完成提示方法 ====================
-
-/**
- * 打开最近录制完成的文件
- */
-async function handleOpenCompletedFile() {
-  if (!lastCompletedFile.value) return
-  try {
-    await OpenFile(lastCompletedFile.value.filePath)
-  } catch (error: any) {
-    message.error(`打开文件失败: ${error.message || error}`)
-  }
-}
-
-/**
- * 打开最近录制完成文件所在的文件夹
- */
-async function handleOpenCompletedFolder() {
-  if (!lastCompletedFile.value) return
-  try {
-    const dirPath = lastCompletedFile.value.filePath.replace(/[\\/][^\\/]+$/, '')
-    await OpenFolder(dirPath)
-  } catch (error: any) {
-    message.error(`打开文件夹失败: ${error.message || error}`)
-  }
-}
-
-/**
- * 关闭录制完成提示
- */
-function handleCloseCompletionAlert() {
-  showCompletionAlert.value = false
-}
-
-/**
- * 打开当前保存路径的文件夹
- */
-async function handleOpenOutputFolder() {
-  if (!settingsStore.outputSettings.outputDir) return
-  try {
-    await OpenFolder(settingsStore.outputSettings.outputDir)
-  } catch (error: any) {
-    message.error(`打开文件夹失败: ${error.message || error}`)
-  }
-}
-
 // ==================== 生命周期 ====================
 
 onMounted(async () => {
@@ -284,108 +197,45 @@ onMounted(async () => {
 
 <template>
   <div v-show="isPanelVisible" class="main-layout">
-    <!-- ==================== 顶部标题栏 ==================== -->
+    <!-- ==================== 第1行：顶部栏 ==================== -->
     <header class="top-bar">
-      <!-- 左侧：标题 + 录制状态标签 -->
-      <div class="top-bar-left">
-        <span class="app-title">🎬 录屏助手</span>
-        <n-tag
-          :type="getRecordingStateType(settingsStore.recordingState)"
-          size="small"
-          round
-        >
-          {{ getRecordingStateText(settingsStore.recordingState) }}
-        </n-tag>
-      </div>
+      <span class="app-title">🎬 录屏助手</span>
+      <span class="hotkey-hint">
+        {{ settingsStore.hotkeySettings.startStop }}:录制 {{ settingsStore.hotkeySettings.pauseResume }}:暂停
+      </span>
+      <n-tag
+        :type="getRecordingStateType(settingsStore.recordingState)"
+        size="small"
+        round
+      >
+        {{ getRecordingStateText(settingsStore.recordingState) }}
+      </n-tag>
     </header>
 
-    <!-- ==================== 保存路径栏 ==================== -->
-    <div class="path-bar">
-      <span class="path-label">保存路径：</span>
-      <!-- 路径为空时显示灰色提示 -->
-      <span v-if="!settingsStore.outputSettings.outputDir" class="path-empty">
-        请选择保存路径
-      </span>
-      <!-- 路径非空时，tooltip 显示完整路径，页面截断显示 -->
-      <n-tooltip v-else trigger="hover" placement="top">
-        <template #trigger>
-          <span class="path-text">{{ truncatePath(settingsStore.outputSettings.outputDir) }}</span>
-        </template>
-        {{ settingsStore.outputSettings.outputDir }}
-      </n-tooltip>
-      <!-- 操作按钮 -->
-      <n-button size="small" type="primary" @click="settingsStore.selectOutputFolder()">
-        选择
-      </n-button>
-      <n-button
-        v-if="settingsStore.outputSettings.outputDir"
-        size="small"
-        quaternary
-        type="default"
-        @click="handleOpenOutputFolder"
-      >
-        打开
-      </n-button>
-    </div>
-
-    <!-- ==================== 录制完成提示 ==================== -->
-    <n-alert
-      v-if="showCompletionAlert && lastCompletedFile"
-      title="录制完成"
-      type="success"
-      :closable="true"
-      class="completion-alert"
-      @close="handleCloseCompletionAlert"
-    >
-      <n-space vertical :size="8">
-        <n-text>文件名：{{ lastCompletedFile.fileName }}</n-text>
-        <n-text depth="3">
-          大小：{{ formatFileSize(lastCompletedFile.fileSize) }}　时长：{{ lastCompletedFile.duration }}
-        </n-text>
-        <n-space :size="8" style="margin-top: 4px">
-          <n-button size="small" type="primary" @click="handleOpenCompletedFile">
-            打开文件
-          </n-button>
-          <n-button size="small" type="default" @click="handleOpenCompletedFolder">
-            打开文件夹
-          </n-button>
-        </n-space>
-      </n-space>
-    </n-alert>
-
-    <!-- ==================== 录制控制面板 ==================== -->
-    <div class="recording-panel">
-      <!-- 录制中/暂停时：显示实时信息 + 暂停/停止按钮 -->
+    <!-- ==================== 第2行：主操作区 ==================== -->
+    <div class="main-actions">
+      <!-- 录制中/暂停时：实时信息 + 控制按钮（同一行） -->
       <template v-if="settingsStore.isRecording">
-        <div class="recording-info-row">
+        <div class="info-items">
           <!-- 录制时长 -->
-          <div class="recording-info-item">
-            <span class="info-label">录制时长</span>
+          <div class="info-item">
+            <span class="info-label">时长</span>
             <span class="info-value">
               <span class="recording-pulse-dot"></span>
               {{ settingsStore.formattedRecordingDuration }}
             </span>
           </div>
           <!-- 帧率 -->
-          <div class="recording-info-item">
+          <div class="info-item">
             <span class="info-label">帧率</span>
-            <span class="info-value">{{ settingsStore.recordingInfo.fps.toFixed(1) }} FPS</span>
-          </div>
-          <!-- 码率 -->
-          <div class="recording-info-item">
-            <span class="info-label">码率</span>
-            <span class="info-value">{{ (settingsStore.recordingInfo.bitrate / 1000).toFixed(1) }} Mbps</span>
-          </div>
-          <!-- 文件大小 -->
-          <div class="recording-info-item">
-            <span class="info-label">大小</span>
-            <span class="info-value">{{ settingsStore.formattedRecordingFileSize }}</span>
+            <span class="info-value">{{ Math.round(settingsStore.recordingInfo.fps) }}</span>
           </div>
         </div>
-        <!-- 暂停/恢复 + 停止按钮 -->
-        <div class="recording-controls-row">
+        <!-- 控制按钮 -->
+        <div class="action-buttons">
           <n-button
             v-if="settingsStore.canPauseRecording"
+            size="small"
             type="warning"
             :loading="isRecordingLoading"
             @click="handlePauseRecording"
@@ -394,6 +244,7 @@ onMounted(async () => {
           </n-button>
           <n-button
             v-if="settingsStore.canResumeRecording"
+            size="small"
             type="success"
             :loading="isRecordingLoading"
             @click="handleResumeRecording"
@@ -402,47 +253,63 @@ onMounted(async () => {
           </n-button>
           <n-button
             v-if="settingsStore.canStopRecording"
+            size="small"
             type="error"
             :loading="isRecordingLoading"
             class="recording-btn-pulse"
             @click="handleStopRecording"
           >
-            停止录制
+            停止
           </n-button>
         </div>
       </template>
 
-      <!-- 空闲时：显示大号"开始录制"按钮 -->
-      <div v-else class="start-recording-section">
+      <!-- 空闲时：设置 + 路径 + 开始（同一行） -->
+      <template v-else>
+        <n-button
+          size="small"
+          type="info"
+          @click="settingsStore.selectOutputFolder()"
+        >
+          设置
+        </n-button>
+        <div class="path-text-wrapper">
+          <!-- 路径为空时显示灰色提示 -->
+          <span v-if="!settingsStore.outputSettings.outputDir" class="path-empty">
+            未选择保存路径
+          </span>
+          <!-- 路径非空时，tooltip 显示完整路径，页面截断显示 -->
+          <n-tooltip v-else trigger="hover" placement="top">
+            <template #trigger>
+              <span class="path-text">{{ truncatePath(settingsStore.outputSettings.outputDir) }}</span>
+            </template>
+            {{ settingsStore.outputSettings.outputDir }}
+          </n-tooltip>
+        </div>
         <n-button
           v-if="settingsStore.canStartRecording"
           type="success"
-          size="large"
+          size="small"
           :loading="isRecordingLoading"
           class="start-recording-btn"
           @click="handleStartRecording"
         >
-          开始录制
+          开始
         </n-button>
-      </div>
+      </template>
     </div>
 
-    <!-- ==================== 自动检测信息显示 ==================== -->
-    <div class="preset-section" v-if="autoConfig">
-      <div class="preset-row">
-        <span class="preset-label">自动检测</span>
-        <span class="auto-config-text">
-          {{ autoConfig.width }}x{{ autoConfig.height }} · {{ autoConfig.fps }}fps · {{ getEncoderDisplayName(autoConfig.encoder) }} · {{ autoConfig.bitrate }}
-        </span>
-      </div>
-    </div>
-
-    <!-- ==================== 底部状态栏 ==================== -->
+    <!-- ==================== 第3行：底部状态栏 ==================== -->
     <footer class="status-bar">
-      <span class="hotkey-hint">
-        {{ settingsStore.hotkeySettings.startStop }}:开始/停止 {{ settingsStore.hotkeySettings.pauseResume }}:暂停/恢复
+      <span class="status-right">
+        <template v-if="autoConfig">
+          {{ autoConfig.width }}x{{ autoConfig.height }} {{ autoConfig.fps }}fps · {{ getEncoderDisplayName(autoConfig.encoder) }} · {{ autoConfig.bitrate }}
+        </template>
+        <template v-else>
+          {{ settingsStore.videoSettings.width }}x{{ settingsStore.videoSettings.height }} {{ settingsStore.recordingSettings.frameRate }}fps
+        </template>
+        · v1.0.0
       </span>
-      <span class="version-text">v1.0.0</span>
     </footer>
   </div>
 </template>
@@ -450,6 +317,7 @@ onMounted(async () => {
 <style scoped>
 /* ==================== 整体布局 ==================== */
 .main-layout {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -458,22 +326,17 @@ onMounted(async () => {
   color: var(--n-text-color-1, #333);
 }
 
-/* ==================== 顶部标题栏 ==================== */
+/* ==================== 第1行：顶部栏（24px） ==================== */
 .top-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 12px;
-  height: 28px;
-  min-height: 28px;
+  height: 24px;
+  min-height: 24px;
   border-bottom: 1px solid var(--n-border-color, #efeff5);
   background: var(--n-color, #fff);
-}
-
-.top-bar-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-shrink: 0;
 }
 
 .app-title {
@@ -483,33 +346,31 @@ onMounted(async () => {
   color: var(--n-text-color-1, #333);
 }
 
-.top-bar-right {
+/* ==================== 第2行：主操作区（flex:1，垂直居中） ==================== */
+.main-actions {
+  flex: 1;
+  min-height: 0;
   display: flex;
   align-items: center;
+  gap: 8px;
+  padding: 0 12px;
 }
 
-/* ==================== 保存路径栏 ==================== */
-.path-bar {
+/* 空闲：路径文本区域 */
+/* flex: 0 1 auto —— 不吸收剩余空间，短路径时按钮紧跟文本靠左；
+   保留 flex-shrink: 1 + min-width: 0，长路径时路径可收缩触发省略号，按钮不出界 */
+.path-text-wrapper {
+  flex: 0 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 10px;
-  min-height: 24px;
-  border-bottom: 1px solid var(--n-border-color, #efeff5);
-  background: var(--n-color, #fff);
-}
-
-.path-label {
-  font-size: 12px;
-  color: var(--n-text-color-3, #999);
-  white-space: nowrap;
 }
 
 .path-empty {
-  font-size: 12px;
+  width: 100%;
+  font-size: 11px;
   color: var(--n-text-color-3, #999);
   font-style: italic;
-  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -518,48 +379,33 @@ onMounted(async () => {
 
 .path-text {
   flex: 1;
-  font-size: 12px;
+  min-width: 0;
+  font-size: 11px;
   font-weight: 500;
   color: var(--n-text-color-1, #333);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
 }
 
-/* ==================== 录制完成提示 ==================== */
-.completion-alert {
-  margin: 4px 10px 0;
-  flex-shrink: 0;
-}
-
-/* ==================== 录制控制面板 ==================== */
-/* 录制控制面板 - 占据剩余空间，内容垂直居中 */
-.recording-panel {
+/* 录制中：信息项（横向排列） */
+.info-items {
   flex: 1;
+  min-width: 0;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: 4px 10px;
-  border-bottom: 1px solid var(--n-border-color, #efeff5);
-  background: var(--n-color, #fff);
-}
-
-/* 录制中的实时信息行 */
-.recording-info-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 10px;
-}
-
-.recording-info-item {
-  display: flex;
-  flex-direction: column;
   align-items: center;
   gap: 2px;
+}
+
+.info-item {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  white-space: nowrap;
 }
 
 .info-label {
@@ -568,95 +414,65 @@ onMounted(async () => {
 }
 
 .info-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  gap: 4px;
+  font-size: 11px;
   font-weight: 600;
   font-family: monospace;
   color: var(--n-text-color-1, #333);
   white-space: nowrap;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-/* 录制中的控制按钮行 */
-.recording-controls-row {
+/* 控制按钮组 */
+.action-buttons {
   display: flex;
-  justify-content: center;
-  gap: 12px;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
-/* 空闲时的开始录制区域 */
-.start-recording-section {
-  display: flex;
-  justify-content: center;
-  padding: 8px 0;
+/* 按钮字体 12px */
+.main-actions :deep(.n-button) {
+  font-size: 12px;
 }
 
+/* 开始按钮：绿色，宽度内容自适应（"开始"两字 + 按钮内边距），不浪费空间
+   margin-left: auto —— 吸收剩余空间，将按钮锚定到最右，
+   与录制态「暂停/停止」按钮位置对称；路径文本仍靠左并支持省略号收缩 */
 .start-recording-btn {
-  min-width: 120px;
-  height: 32px;
-  font-size: 13px;
-  font-weight: 600;
-  border-radius: 8px;
+  width: auto;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
-/* ==================== 自动检测信息区域 ==================== */
-.preset-section {
-  padding: 2px 10px;
-  border-bottom: 1px solid var(--n-border-color, #efeff5);
+/* ==================== 第3行：底部状态栏（20px） ==================== */
+.status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0 12px;
+  height: 20px;
+  min-height: 20px;
+  border-top: 1px solid var(--n-border-color, #efeff5);
   background: var(--n-color, #fff);
   flex-shrink: 0;
 }
 
-.preset-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 20px;
-}
-
-.preset-label {
-  font-size: 10px;
-  color: var(--n-text-color-3, #999);
-  white-space: nowrap;
-}
-
-.auto-config-text {
-  flex: 1;
-  min-width: 0;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--n-text-color-1, #333);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* ==================== 底部状态栏 ==================== */
-.status-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 2px 10px;
-  min-height: 20px;
-  border-top: 1px solid var(--n-border-color, #efeff5);
-  background: var(--n-color, #fff);
-}
-
 .hotkey-hint {
-  flex: 1;
-  min-width: 0;
   font-size: 10px;
   color: var(--n-text-color-3, #999);
+  white-space: nowrap;
+  margin: 0 8px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.version-text {
+.status-right {
   flex-shrink: 0;
   white-space: nowrap;
   font-size: 10px;
@@ -668,8 +484,8 @@ onMounted(async () => {
 /* 录制中红色脉冲圆点动画 */
 .recording-pulse-dot {
   display: inline-block;
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background-color: #e53935;
   animation: pulse-dot 1.2s ease-in-out infinite;

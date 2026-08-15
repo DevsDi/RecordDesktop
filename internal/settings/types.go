@@ -108,8 +108,6 @@ type GeneralSettings struct {
 	AutoStart bool `json:"autoStart"`
 	// 启动时最小化
 	MinimizeOnStart bool `json:"minimizeOnStart"`
-	// 关闭时最小化到托盘
-	MinimizeToTray bool `json:"minimizeToTray"`
 	// 显示通知
 	ShowNotifications bool `json:"showNotifications"`
 	// 检查更新
@@ -180,7 +178,6 @@ func DefaultSettings() *AppSettings {
 			Theme:             "system",
 			AutoStart:         false,
 			MinimizeOnStart:   false,
-			MinimizeToTray:    true,
 			ShowNotifications: true,
 			CheckUpdates:      true,
 		},

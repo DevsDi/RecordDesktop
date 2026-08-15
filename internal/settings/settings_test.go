@@ -86,9 +86,6 @@ func TestSettingsDefault(t *testing.T) {
 	if settings.General.AutoStart {
 		t.Error("默认不应开机自启")
 	}
-	if !settings.General.MinimizeToTray {
-		t.Error("默认应最小化到托盘")
-	}
 	if !settings.General.ShowNotifications {
 		t.Error("默认应显示通知")
 	}

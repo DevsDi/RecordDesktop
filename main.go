@@ -68,9 +68,6 @@ func showErrorMessageBox(title, message string) {
 //go:embed all:frontend/dist
 var assets embed.FS
 
-//go:embed build/windows/icon.ico
-var appIcon []byte
-
 func main() {
 	// 单实例检查
 	if !checkSingleInstance() {
@@ -79,7 +76,7 @@ func main() {
 	}
 
 	// 创建应用实例
-	app, err := NewApp(appIcon)
+	app, err := NewApp()
 	if err != nil {
 		// E-01修复：NewApp()失败时，使用Windows MessageBox弹出错误对话框
 		showErrorMessageBox("RecordDesktop 启动失败", err.Error())
@@ -94,8 +91,9 @@ func main() {
 		Height:    constants.DefaultWindowHeight,
 		MinWidth:  constants.DefaultWindowWidth,  // 最小宽度等于默认宽度
 		MinHeight: constants.DefaultWindowHeight, // 最小高度等于默认高度
-		MaxWidth:  constants.DefaultWindowWidth,  // 最大宽度等于默认宽度，固定窗口宽度
-		MaxHeight: constants.DefaultWindowHeight, // 最大高度等于默认高度，固定窗口高度
+		MaxWidth:    constants.DefaultWindowWidth,  // 最大宽度等于默认宽度，固定窗口宽度
+		MaxHeight:   constants.DefaultWindowHeight, // 最大高度等于默认高度，固定窗口高度
+		AlwaysOnTop: true,                         // 窗口始终置顶显示
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

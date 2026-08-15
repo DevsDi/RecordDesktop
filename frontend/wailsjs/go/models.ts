@@ -323,7 +323,6 @@ export namespace settings {
 	    theme: string;
 	    autoStart: boolean;
 	    minimizeOnStart: boolean;
-	    minimizeToTray: boolean;
 	    showNotifications: boolean;
 	    checkUpdates: boolean;
 	
@@ -337,7 +336,6 @@ export namespace settings {
 	        this.theme = source["theme"];
 	        this.autoStart = source["autoStart"];
 	        this.minimizeOnStart = source["minimizeOnStart"];
-	        this.minimizeToTray = source["minimizeToTray"];
 	        this.showNotifications = source["showNotifications"];
 	        this.checkUpdates = source["checkUpdates"];
 	    }

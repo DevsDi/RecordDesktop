@@ -137,7 +137,6 @@ export const useSettingsStore = defineStore('settings', () => {
     theme: 'system',
     autoStart: false,
     minimizeOnStart: false,
-    minimizeToTray: true,
     showNotifications: true,
     checkUpdates: true
   })
@@ -692,7 +691,6 @@ export const useSettingsStore = defineStore('settings', () => {
         theme: 'system',
         autoStart: false,
         minimizeOnStart: false,
-        minimizeToTray: true,
         showNotifications: true,
         checkUpdates: true
       }

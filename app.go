@@ -15,7 +15,6 @@ import (
 	"RecordDesktop/internal/service"
 	"RecordDesktop/internal/settings"
 
-	"github.com/getlantern/systray"
 	"github.com/lxn/win"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -29,11 +28,10 @@ type App struct {
 	encoderSvc   *service.EncoderService
 	deviceSvc    *service.DeviceService
 	fileSvc      *service.FileService
-	trayIcon     []byte
 }
 
 // NewApp 创建应用实例，初始化所有服务
-func NewApp(trayIcon []byte) (*App, error) {
+func NewApp() (*App, error) {
 	settingsManager, err := settings.NewManager("RecordDesktop")
 	if err != nil {
 		return nil, fmt.Errorf("初始化设置管理器失败: %w", err)
@@ -71,7 +69,6 @@ func NewApp(trayIcon []byte) (*App, error) {
 		encoderSvc:   encoderSvc,
 		deviceSvc:    deviceSvc,
 		fileSvc:      fileSvc,
-		trayIcon:     trayIcon,
 	}, nil
 }
 
@@ -95,7 +92,6 @@ func (a *App) startup(ctx context.Context) {
 
 	a.disableMaximizeButton()
 	log.Println("[应用] 应用已启动")
-	a.setupSystemTray()
 }
 
 // shutdown 应用关闭时调用，清理资源
@@ -113,11 +109,10 @@ func (a *App) shutdown(ctx context.Context) {
 	log.Println("[应用] 应用已关闭")
 }
 
-// beforeClose 窗口关闭按钮回调，最小化到系统托盘而非退出程序
+// beforeClose 窗口关闭按钮回调，直接退出程序
+// Wails 语义：返回 true 会阻止窗口关闭，返回 false 才允许关闭退出
 func (a *App) beforeClose(ctx context.Context) bool {
-	wailsRuntime.WindowHide(ctx)
-	log.Println("[应用] 窗口已最小化到系统托盘")
-	return true
+	return false
 }
 
 // disableMaximizeButton 禁用窗口最大化按钮
@@ -133,46 +128,6 @@ func (a *App) disableMaximizeButton() {
 	newStyle := currentStyle &^ int32(WS_MAXIMIZEBOX)
 	win.SetWindowLong(hwnd, int32(GWL_STYLE), newStyle)
 	log.Println("[窗口] 已禁用最大化按钮")
-}
-
-// setupSystemTray 设置系统托盘图标和菜单
-func (a *App) setupSystemTray() {
-	if len(a.trayIcon) == 0 {
-		log.Println("[系统托盘] 未找到图标数据，跳过系统托盘设置")
-		return
-	}
-	go func() {
-		systray.Run(func() {
-			systray.SetIcon(a.trayIcon)
-			systray.SetTitle("RecordDesktop")
-			systray.SetTooltip("RecordDesktop 录屏工具")
-			mShow := systray.AddMenuItem("显示窗口", "显示主窗口")
-			systray.AddSeparator()
-			mQuit := systray.AddMenuItem("退出程序", "退出 RecordDesktop")
-			go func() {
-				for {
-					select {
-					case <-mShow.ClickedCh:
-						wailsRuntime.WindowShow(a.ctx)
-					case <-mQuit.ClickedCh:
-						state := a.recordingSvc.GetState()
-						if state == recording.StateRecording || state == recording.StatePaused {
-							log.Println("[系统托盘] 检测到录制进行中，正在停止录制...")
-							if _, err := a.recordingSvc.StopRecording(); err != nil {
-								log.Printf("[系统托盘] 停止录制失败: %v", err)
-							}
-						}
-						systray.Quit()
-						wailsRuntime.Quit(a.ctx)
-						return
-					}
-				}
-			}()
-		}, func() {
-			log.Println("[系统托盘] 托盘已退出")
-		})
-	}()
-	log.Println("[系统托盘] 系统托盘已设置")
 }
 
 // MinimiseWindow 最小化应用窗口（录制时自动隐藏窗口，避免录制到应用自身）
