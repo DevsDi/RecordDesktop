@@ -3,6 +3,7 @@ package hotkey
 import (
 	"fmt"
 	"log"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -197,26 +198,35 @@ func (m *Manager) Start() error {
 		return fmt.Errorf("热键管理器已在运行")
 	}
 
-	// 注册所有已配置的热键
-	for _, reg := range m.registrations {
-		if err := m.registerSystemHotkey(reg); err != nil {
-			// 回滚已注册的热键
-			for _, r := range m.registrations {
-				if r.ID < reg.ID {
-					m.unregisterSystemHotkey(r)
-				}
-			}
-			return fmt.Errorf("注册热键 %s 失败: %w", reg.Hotkey, err)
-		}
-	}
-
 	m.running = true
 
-	// 启动消息循环
-	go m.messageLoop()
+	// 启动热键监听 goroutine（注册 + 消息循环必须在同一线程）
+	go m.run()
 
 	log.Println("[热键] 热键管理器已启动")
 	return nil
+}
+
+// run 热键监听主循环（单线程执行）
+// 修复：Windows 要求 RegisterHotKey 和消息循环在同一线程，
+// 否则 WM_HOTKEY 消息无法被 PeekMessage 捕获，导致热键失效。
+// 使用 runtime.LockOSThread 将 goroutine 锁定到固定的 OS 线程。
+func (m *Manager) run() {
+	// 锁定当前 goroutine 到固定的 OS 线程
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	// 在锁定线程上注册所有已配置的热键
+	m.mu.Lock()
+	for _, reg := range m.registrations {
+		if err := m.registerSystemHotkey(reg); err != nil {
+			log.Printf("[热键] 注册热键 %s 失败: %v", reg.Hotkey, err)
+		}
+	}
+	m.mu.Unlock()
+
+	// 消息循环（与注册在同一线程）
+	m.messageLoop()
 }
 
 // Stop 停止热键监听
