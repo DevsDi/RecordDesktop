@@ -53,10 +53,10 @@ const lastCompletedFile = ref<{
 /**
  * 截断路径显示（中间截断，最多显示指定字符数）
  * @param path - 完整路径
- * @param maxLength - 最大显示字符数（默认50）
+ * @param maxLength - 最大显示字符数（默认20，适配360px窄窗口）
  * @returns 截断后的路径字符串
  */
-function truncatePath(path: string, maxLength: number = 50): string {
+function truncatePath(path: string, maxLength: number = 20): string {
   if (!path || path.length <= maxLength) return path
   const prefixLen = Math.floor((maxLength - 3) / 2)
   const suffixLen = maxLength - 3 - prefixLen
@@ -100,10 +100,10 @@ function getRecordingStateType(state: string): 'success' | 'warning' | 'error' |
  */
 function getEncoderDisplayName(encoder: string): string {
   const map: Record<string, string> = {
-    'h264_nvenc': 'H.264 (NVIDIA硬件)',
-    'hevc_nvenc': 'H.265 (NVIDIA硬件)',
-    'h264_qsv': 'H.264 (Intel QSV)',
-    'h264_amf': 'H.264 (AMD硬件)',
+    'h264_nvenc': 'H.264 (NVENC)',
+    'hevc_nvenc': 'H.265 (NVENC)',
+    'h264_qsv': 'H.264 (QSV)',
+    'h264_amf': 'H.264 (AMF)',
     'libx264': 'H.264 (软件)'
   }
   return map[encoder] || encoder
@@ -438,9 +438,9 @@ onMounted(async () => {
     <!-- ==================== 底部状态栏 ==================== -->
     <footer class="status-bar">
       <span class="hotkey-hint">
-        {{ settingsStore.hotkeySettings.startStop }}: 开始/停止　{{ settingsStore.hotkeySettings.pauseResume }}: 暂停/恢复
+        {{ settingsStore.hotkeySettings.startStop }}:开始/停止 {{ settingsStore.hotkeySettings.pauseResume }}:暂停/恢复
       </span>
-      <span class="version-text">RecordDesktop v1.0.0</span>
+      <span class="version-text">v1.0.0</span>
     </footer>
   </div>
 </template>
@@ -461,9 +461,9 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px;
-  height: 32px;
-  min-height: 32px;
+  padding: 0 12px;
+  height: 28px;
+  min-height: 28px;
   border-bottom: 1px solid var(--n-border-color, #efeff5);
   background: var(--n-color, #fff);
 }
@@ -471,11 +471,11 @@ onMounted(async () => {
 .top-bar-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .app-title {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.5px;
   color: var(--n-text-color-1, #333);
@@ -490,21 +490,21 @@ onMounted(async () => {
 .path-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 2px 12px;
-  min-height: 28px;
+  gap: 6px;
+  padding: 2px 10px;
+  min-height: 24px;
   border-bottom: 1px solid var(--n-border-color, #efeff5);
   background: var(--n-color, #fff);
 }
 
 .path-label {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--n-text-color-3, #999);
   white-space: nowrap;
 }
 
 .path-empty {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--n-text-color-3, #999);
   font-style: italic;
   flex: 1;
@@ -516,7 +516,7 @@ onMounted(async () => {
 
 .path-text {
   flex: 1;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--n-text-color-1, #333);
   overflow: hidden;
@@ -527,7 +527,7 @@ onMounted(async () => {
 
 /* ==================== 录制完成提示 ==================== */
 .completion-alert {
-  margin: 8px 16px 0;
+  margin: 4px 10px 0;
   flex-shrink: 0;
 }
 
@@ -538,7 +538,7 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 6px 12px;
+  padding: 4px 10px;
   border-bottom: 1px solid var(--n-border-color, #efeff5);
   background: var(--n-color, #fff);
 }
@@ -557,6 +557,7 @@ onMounted(async () => {
   align-items: center;
   gap: 2px;
   flex: 1;
+  min-width: 0;
 }
 
 .info-label {
@@ -568,10 +569,14 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   font-family: monospace;
   color: var(--n-text-color-1, #333);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 录制中的控制按钮行 */
@@ -598,7 +603,7 @@ onMounted(async () => {
 
 /* ==================== 自动检测信息区域 ==================== */
 .preset-section {
-  padding: 4px 12px;
+  padding: 2px 10px;
   border-bottom: 1px solid var(--n-border-color, #efeff5);
   background: var(--n-color, #fff);
   flex-shrink: 0;
@@ -607,12 +612,12 @@ onMounted(async () => {
 .preset-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 22px;
+  gap: 6px;
+  min-height: 20px;
 }
 
 .preset-label {
-  font-size: 11px;
+  font-size: 10px;
   color: var(--n-text-color-3, #999);
   white-space: nowrap;
 }
@@ -620,7 +625,7 @@ onMounted(async () => {
 .auto-config-text {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--n-text-color-1, #333);
   overflow: hidden;
@@ -633,8 +638,8 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 12px;
-  min-height: 24px;
+  padding: 2px 10px;
+  min-height: 20px;
   border-top: 1px solid var(--n-border-color, #efeff5);
   background: var(--n-color, #fff);
 }
@@ -642,7 +647,7 @@ onMounted(async () => {
 .hotkey-hint {
   flex: 1;
   min-width: 0;
-  font-size: 11px;
+  font-size: 10px;
   color: var(--n-text-color-3, #999);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -652,7 +657,7 @@ onMounted(async () => {
 .version-text {
   flex-shrink: 0;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: 10px;
   color: var(--n-text-color-3, #999);
 }
 
