@@ -1,6 +1,6 @@
 module RecordDesktop
 
-go 1.25.0 // 修改：1.25.0 尚未发布，改为当前稳定版 1.24
+go 1.25.0
 
 require (
 	github.com/getlantern/systray v1.2.2

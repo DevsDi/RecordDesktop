@@ -20,6 +20,7 @@ const (
 	EventHotkeyError       = "hotkey:error"       // 热键注册失败事件 (P20)
 	EventEncoderFallback   = "encoder:fallback"   // 编码器降级事件 (P16)
 	EventDeviceError       = "device:error"       // 设备枚举错误事件 (P19)
+	EventScreenshotResult  = "screenshot:result"  // 截图结果事件 (F-01)
 )
 
 // EventEmitter 事件发射器
@@ -304,6 +305,13 @@ func (s *RecordingEventService) SetFileNameTemplate(template string) {
 	s.service.mu.Lock()
 	defer s.service.mu.Unlock()
 	s.service.outputMgr.SetFileNameTemplate(template)
+}
+
+// SetSplitSettings 设置自动分割参数（F-04）
+// splitByTime: 按时间分割（分钟），0表示不分割
+// splitBySize: 按大小分割（MB），0表示不分割
+func (s *RecordingEventService) SetSplitSettings(splitByTime, splitBySize int) {
+	s.service.SetSplitSettings(splitByTime, splitBySize)
 }
 
 // onProgress 进度更新回调

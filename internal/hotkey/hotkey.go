@@ -265,7 +265,7 @@ func (m *Manager) unregisterSystemHotkey(reg *HotkeyRegistration) {
 
 // messageLoop Windows消息循环
 // 使用PeekMessage非阻塞检查消息，避免GetMessage阻塞导致goroutine无法退出
-// PE-04修复：使用更短的休眠间隔（10ms）降低热键响应延迟，减少CPU空转
+// P-01优化：使用50ms休眠间隔降低CPU占用（从100次/秒降至20次/秒），热键响应延迟对用户无感知
 // 每次循环检查stopChan是否关闭，确保Stop()能及时终止消息循环
 func (m *Manager) messageLoop() {
 	var msg struct {
@@ -299,8 +299,9 @@ func (m *Manager) messageLoop() {
 
 		if ret == 0 {
 			// 没有消息，短暂休眠避免CPU空转
-			// PE-04修复：使用10ms间隔，平衡响应速度和CPU占用
-			time.Sleep(10 * time.Millisecond)
+			// P-01优化：使用50ms间隔，降低CPU占用（从100次/秒降至20次/秒）
+			// 50ms延迟对用户无感知，热键响应仍然及时
+			time.Sleep(50 * time.Millisecond)
 			continue
 		}
 

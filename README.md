@@ -257,7 +257,6 @@ RecordDesktop/
 │   │   ├── components/    # Vue组件
 │   │   │   ├── VideoSettings.vue    # 视频设置组件
 │   │   │   ├── AudioSettings.vue    # 音频设置组件
-│   │   │   ├── RecordHistory.vue    # 录制历史组件
 │   │   │   └── RegionSelector.vue   # 区域选择器组件
 │   │   └── stores/        # Pinia状态管理
 │   ├── wailsjs/           # Wails JS绑定（自动生成）

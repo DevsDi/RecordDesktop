@@ -20,9 +20,9 @@ RecordDesktop 是一款基于 Wails v2 框架开发的桌面录屏软件，使�
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                      前端 (Vue 3 + Naive UI)                │
-│  ┌─────────────┐ ┌─────────────┐ ┌─────────────┐           │
-│  │VideoSettings│ │AudioSettings│ │RecordHistory│           │
-│  └─────────────┘ └─────────────┘ └─────────────┘           │
+│  ┌─────────────┐ ┌─────────────┐                              │
+│  │VideoSettings│ │AudioSettings│                              │
+│  └─────────────┘ └─────────────┘                              │
 │                    Pinia Store (settings.ts)                 │
 └─────────────────────────┬───────────────────────────────────┘
                           │ Wails Runtime (JS ↔ Go)
@@ -79,7 +79,6 @@ RecordDesktop/
 │   │   ├── components/             # 组件目录
 │   │   │   ├── VideoSettings.vue   # 视频设置面板
 │   │   │   ├── AudioSettings.vue   # 音频设置面板
-│   │   │   ├── RecordHistory.vue   # 录制历史列表
 │   │   │   ├── RegionSelector.vue  # 区域选择器
 │   │   │   └── HelloWorld.vue      # 示例组件
 │   │   └── stores/                 # Pinia 状态管理
@@ -1080,7 +1079,6 @@ frontend/src/
 └── components/
     ├── VideoSettings.vue       # 视频设置面板
     ├── AudioSettings.vue       # 音频设置面板
-    ├── RecordHistory.vue       # 录制历史列表
     └── RegionSelector.vue      # 区域选择器
 ```
 
@@ -1167,34 +1165,7 @@ interface Emits {
 }
 ```
 
-### 8.5 RecordHistory.vue
-
-录制历史列表组件。
-
-#### 功能特性
-
-- **历史记录列表**: 显示所有录制文件
-- **文件信息展示**: 文件名、时长、大小、分辨率、格式
-- **操作按钮**: 打开文件、打开文件夹、删除记录
-
-#### Props
-
-```typescript
-interface Props {
-  records: RecordingHistory[]
-}
-```
-
-#### Events
-
-```typescript
-interface Emits {
-  'open-file': (filePath: string) => void
-  'open-folder': (filePath: string) => void
-}
-```
-
-### 8.6 RegionSelector.vue
+### 8.5 RegionSelector.vue
 
 区域选择器组件。
 
@@ -1222,7 +1193,7 @@ interface Emits {
 }
 ```
 
-### 8.7 Pinia Store (settings.ts)
+### 8.6 Pinia Store (settings.ts)
 
 前端状态管理，使用 Pinia 管理应用状态。
 

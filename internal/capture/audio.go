@@ -92,6 +92,7 @@ func (ac *AudioCapture) ListAudioDevices() ([]AudioDevice, error) {
 // 输出格式示例:
 //   "设备名称" (audio)
 //   Alternative name "@device_cm_xxx"
+// 注意：此函数是唯一的音频设备解析实现，device.go 也调用此函数
 func parseAudioDevices(output string) []AudioDevice {
 	var devices []AudioDevice
 	lines := strings.Split(output, "\n")
@@ -99,6 +100,8 @@ func parseAudioDevices(output string) []AudioDevice {
 	// 匹配设备行的正则表达式
 	// 格式: [in#0 @ 0x...] "设备名称" (audio)
 	deviceRegex := regexp.MustCompile(`"([^"]+)"\s+\(audio\)`)
+	// 备用名称正则：只匹配 @device 前缀的名称（FFmpeg dshow 设备的内部名称格式）
+	altNameRegex := regexp.MustCompile(`"(@device[^"]+)"`)
 
 	var currentDevice *AudioDevice
 
@@ -119,8 +122,7 @@ func parseAudioDevices(output string) []AudioDevice {
 
 		// 检查是否是备用名称行
 		if currentDevice != nil && strings.Contains(line, "Alternative name") {
-			altRegex := regexp.MustCompile(`"([^"]+)"`)
-			if altMatches := altRegex.FindStringSubmatch(line); len(altMatches) > 1 {
+			if altMatches := altNameRegex.FindStringSubmatch(line); len(altMatches) > 1 {
 				currentDevice.AlternateName = altMatches[1]
 			}
 			currentDevice = nil
@@ -129,10 +131,11 @@ func parseAudioDevices(output string) []AudioDevice {
 
 	// 根据设备名称判断是否为loopback设备（系统音频输出）
 	// Windows上常见的loopback设备名称包含"混音"、"Stereo Mix"、"What U Hear"等关键词
-	loopbackKeywords := []string{"混音", "Stereo Mix", "What U Hear", "Loopback", "Wave Out"}
+	loopbackKeywords := []string{"混音", "Stereo Mix", "What U Hear", "Loopback", "Wave Out", "Speakers", "扬声器"}
 	for i := range devices {
+		nameLower := strings.ToLower(devices[i].Name)
 		for _, keyword := range loopbackKeywords {
-			if strings.Contains(strings.ToLower(devices[i].Name), strings.ToLower(keyword)) {
+			if strings.Contains(nameLower, strings.ToLower(keyword)) {
 				devices[i].IsLoopback = true
 				devices[i].DeviceType = "audio_output"
 				break

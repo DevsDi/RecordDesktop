@@ -3,8 +3,10 @@ package recording
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -51,6 +53,16 @@ type Service struct {
 	onStateChange func(RecordingInfo) // 状态变更回调
 	onError     func(error)         // P18: 错误回调（FFmpeg异常退出时触发）
 	onProgress  func(RecordingInfo)   // 进度更新回调
+
+	// F-04: 自动分割相关字段
+	splitByTime       int           // 按时间分割（分钟），0表示不分割
+	splitBySize       int           // 按大小分割（MB），0表示不分割
+	splitIndex        int           // 当前分割序号（从1开始）
+	splitStartTime    time.Time     // 当前分段开始时间
+	splitStopCh       chan struct{}  // 分割监控停止信号通道
+	splitBasePath     string        // 分割文件基础路径（不含序号和扩展名）
+	splitExt          string        // 分割文件扩展名
+	isSplitting       bool          // F-04: 正在执行分割操作标志，防止onProcessStateChange干扰
 }
 
 // NewService 创建录制服务
@@ -94,6 +106,17 @@ func (s *Service) SetErrorCallback(fn func(error)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onError = fn
+}
+
+// SetSplitSettings 设置自动分割参数
+// F-04: 支持按时间和按大小两种分割方式
+// splitByTime: 按时间分割（分钟），0表示不分割
+// splitBySize: 按大小分割（MB），0表示不分割
+func (s *Service) SetSplitSettings(splitByTime, splitBySize int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.splitByTime = splitByTime
+	s.splitBySize = splitBySize
 }
 
 // GetState 获取当前录制状态
@@ -240,7 +263,23 @@ func (s *Service) StartRecording(config *ffmpeg.RecordingConfig) error {
 	s.config = config
 	s.startTime = time.Now()
 	s.outputPath = outputPath
+
+	// F-04: 初始化分割状态
+	splitTime := s.splitByTime
+	splitSize := s.splitBySize
+	if splitTime > 0 || splitSize > 0 {
+		s.splitIndex = 1
+		s.splitStartTime = time.Now()
+		s.splitBasePath = strings.TrimSuffix(outputPath, filepath.Ext(outputPath))
+		s.splitExt = filepath.Ext(outputPath)
+		s.splitStopCh = make(chan struct{})
+	}
 	s.mu.Unlock()
+
+	// F-04: 启动分割监控（仅在配置了分割参数时）
+	if splitTime > 0 || splitSize > 0 {
+		go s.monitorSplit()
+	}
 
 	// 触发状态变更
 	s.notifyStateChange()
@@ -311,6 +350,12 @@ func (s *Service) StopRecording() (*OutputFileInfo, error) {
 	}
 	s.state = StateStopping
 	s.outputPathOnStop = s.outputPath // 记录当前输出路径，用于后续清理
+
+	// F-04: 停止分割监控
+	if s.splitStopCh != nil {
+		close(s.splitStopCh)
+		s.splitStopCh = nil
+	}
 	s.mu.Unlock()
 
 	s.notifyStateChange()
@@ -340,6 +385,11 @@ func (s *Service) StopRecording() (*OutputFileInfo, error) {
 	s.config = nil
 	s.outputPath = ""
 	s.outputPathOnStop = ""
+	// F-04: 重置分割状态
+	s.splitIndex = 0
+	s.splitBasePath = ""
+	s.splitExt = ""
+	s.splitStopCh = nil
 	s.mu.Unlock()
 
 	// 重置进程
@@ -352,12 +402,18 @@ func (s *Service) StopRecording() (*OutputFileInfo, error) {
 
 // onProcessStateChange 进程状态变更回调
 // P18: 当FFmpeg进程异常退出时，记录错误并通知前端
+// F-04: 分割操作期间跳过状态转换，由splitRecording负责管理状态
 func (s *Service) onProcessStateChange(state ffmpeg.ProcessState) {
 	switch state {
 	case ffmpeg.StateError:
 		// P18: FFmpeg异常退出，获取错误信息
 		waitErr := s.process.GetWaitError()
 		s.mu.Lock()
+		// F-04: 分割操作期间不处理进程状态变更，由splitRecording管理
+		if s.isSplitting {
+			s.mu.Unlock()
+			return
+		}
 		if s.state == StateRecording || s.state == StatePaused {
 			s.state = StateIdle
 			s.lastError = waitErr
@@ -365,6 +421,11 @@ func (s *Service) onProcessStateChange(state ffmpeg.ProcessState) {
 			s.outputPath = ""
 			s.outputPathOnStop = ""
 			s.config = nil
+			// F-04: 清理分割状态
+			s.splitIndex = 0
+			s.splitBasePath = ""
+			s.splitExt = ""
+			s.splitStopCh = nil
 		}
 		errorCallback := s.onError
 		s.mu.Unlock()
@@ -379,6 +440,11 @@ func (s *Service) onProcessStateChange(state ffmpeg.ProcessState) {
 	case ffmpeg.StateStopped:
 		// 进程正常停止，更新服务状态
 		s.mu.Lock()
+		// F-04: 分割操作期间不处理进程状态变更，由splitRecording管理
+		if s.isSplitting {
+			s.mu.Unlock()
+			return
+		}
 		if s.state == StateRecording || s.state == StatePaused || s.state == StateStopping {
 			s.state = StateIdle
 		}
@@ -420,6 +486,12 @@ func (s *Service) Reset() error {
 	s.config = nil
 	s.outputPath = ""
 	s.lastError = nil
+	// F-04: 清理分割状态
+	s.splitIndex = 0
+	s.splitBasePath = ""
+	s.splitExt = ""
+	s.splitStopCh = nil
+	s.isSplitting = false
 	s.mu.Unlock()
 
 	// 重置进程
@@ -466,6 +538,168 @@ func (s *Service) notifyProgress() {
 		info := s.GetRecordingInfo()
 		go callback(info)
 	}
+}
+
+// ============================================================
+// F-04: 自动分割相关方法
+// ============================================================
+
+// monitorSplit 分割监控goroutine
+// 每秒检查一次是否满足分割条件，满足则触发分割
+func (s *Service) monitorSplit() {
+	ticker := time.NewTicker(1 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			// 检查当前状态是否为录制中
+			s.mu.RLock()
+			state := s.state
+			stopCh := s.splitStopCh
+			s.mu.RUnlock()
+
+			// 非录制状态或通道已关闭时退出
+			if state != StateRecording {
+				return
+			}
+
+			// 非阻塞检查停止信号
+			if stopCh != nil {
+				select {
+				case <-stopCh:
+					return
+				default:
+				}
+			}
+
+			// 检查分割条件
+			if s.shouldSplitByTime() || s.shouldSplitBySize() {
+				if err := s.splitRecording(); err != nil {
+					log.Printf("[录制分割] 分割失败: %v", err)
+				}
+			}
+		case <-s.splitStopCh:
+			return
+		}
+	}
+}
+
+// shouldSplitByTime 检查是否满足按时间分割条件
+// F-04: 当录制时长达到阈值时返回true
+func (s *Service) shouldSplitByTime() bool {
+	s.mu.RLock()
+	splitByTime := s.splitByTime
+	startTime := s.splitStartTime
+	s.mu.RUnlock()
+
+	if splitByTime <= 0 {
+		return false
+	}
+	elapsed := time.Since(startTime)
+	return elapsed >= time.Duration(splitByTime)*time.Minute
+}
+
+// shouldSplitBySize 检查是否满足按大小分割条件
+// F-04: 当文件大小达到阈值时返回true
+func (s *Service) shouldSplitBySize() bool {
+	s.mu.RLock()
+	splitBySize := s.splitBySize
+	outputPath := s.outputPath
+	s.mu.RUnlock()
+
+	if splitBySize <= 0 || outputPath == "" {
+		return false
+	}
+	info, err := os.Stat(outputPath)
+	if err != nil {
+		return false
+	}
+	sizeMB := float64(info.Size()) / (1024 * 1024)
+	return sizeMB >= float64(splitBySize)
+}
+
+// splitRecording 执行录制分割
+// F-04: 停止当前录制，生成新文件名，开始新录制
+func (s *Service) splitRecording() error {
+	s.mu.Lock()
+	if s.state != StateRecording {
+		s.mu.Unlock()
+		return nil // 非录制状态，忽略
+	}
+	// 标记正在分割，防止onProcessStateChange干扰状态
+	s.isSplitting = true
+
+	// 保存当前配置用于重新启动
+	config := s.config
+	splitIndex := s.splitIndex
+	splitBasePath := s.splitBasePath
+	splitExt := s.splitExt
+	s.mu.Unlock()
+
+	log.Printf("[录制分割] 触发分割 (序号: %d)，停止当前录制", splitIndex)
+
+	// 停止当前FFmpeg进程（直接操作进程，不调用StopRecording以避免状态重置）
+	if err := s.process.Stop(); err != nil {
+		log.Printf("[录制分割] 停止进程失败，尝试强制终止: %v", err)
+		s.process.ForceKill()
+	}
+
+	// 等待进程退出
+	s.process.GetWaitError()
+
+	// 生成新的分割文件路径
+	splitIndex++
+	newPath := fmt.Sprintf("%s_%03d%s", splitBasePath, splitIndex, splitExt)
+
+	log.Printf("[录制分割] 分割文件: %s", filepath.Base(newPath))
+
+	// 创建新的进程管理器
+	newProcess := ffmpeg.NewFFmpegProcess()
+	newProcess.SetStateChangeCallback(s.onProcessStateChange)
+	newProcess.SetStderrCallback(s.onStderrOutput)
+
+	// 更新配置的输出路径
+	config.OutputPath = newPath
+
+	// 构建FFmpeg参数并启动新录制
+	args := config.BuildArgs()
+	if err := newProcess.Start(args); err != nil {
+		// 新录制启动失败，标记分割结束并恢复idle状态
+		s.mu.Lock()
+		s.isSplitting = false
+		s.state = StateIdle
+		s.config = nil
+		s.outputPath = ""
+		s.splitStopCh = nil
+		s.mu.Unlock()
+		s.notifyStateChange()
+		return fmt.Errorf("分割后启动新录制失败: %w", err)
+	}
+
+	// 分割成功，更新状态
+	s.mu.Lock()
+	s.process = newProcess
+	s.parser = ffmpeg.NewParser()
+	s.parser.SetProgressCallback(s.onParserProgress)
+	s.config = config
+	s.outputPath = newPath
+	s.splitIndex = splitIndex
+	s.splitStartTime = time.Now()
+	s.state = StateRecording
+	s.isSplitting = false
+	s.mu.Unlock()
+
+	s.notifyStateChange()
+
+	log.Printf("[录制分割] 分割完成，新文件: %s", filepath.Base(newPath))
+	return nil
+}
+
+// generateSplitFilename 生成分割文件名
+// F-04: 在基础路径后追加三位序号（如 _001, _002）
+func (s *Service) generateSplitFilename() string {
+	return fmt.Sprintf("%s_%03d%s", s.splitBasePath, s.splitIndex, s.splitExt)
 }
 
 // formatDuration 格式化时长（已迁移至 internal/ffmpeg/util.go）

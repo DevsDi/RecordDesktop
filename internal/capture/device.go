@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"log"
 	"os/exec"
-	"regexp"
-	"strings"
 	"sync"
 )
 
@@ -338,8 +336,8 @@ func (de *DeviceEnumerator) enumerateAudioDevices() ([]Device, []Device, error) 
 		return nil, nil, fmt.Errorf("执行 FFmpeg 设备列表命令失败: %w", err)
 	}
 
-	// 解析设备列表
-	devices := parseAudioDevicesFromOutput(string(output))
+	// 使用统一的 parseAudioDevices 解析设备列表（定义在 audio.go）
+	devices := parseAudioDevices(string(output))
 
 	// 分类设备：loopback设备归为输出设备，其他归为输入设备
 	for i, dev := range devices {
@@ -365,69 +363,42 @@ func (de *DeviceEnumerator) enumerateAudioDevices() ([]Device, []Device, error) 
 	return audioInputs, audioOutputs, nil
 }
 
-// parseAudioDevicesFromOutput 解析 FFmpeg dshow 设备列表输出
-func parseAudioDevicesFromOutput(output string) []AudioDevice {
-	var devices []AudioDevice
-	lines := strings.Split(output, "\n")
-
-	// 匹配设备行的正则表达式
-	deviceRegex := regexp.MustCompile(`"([^"]+)"\s+\(audio\)`)
-	altNameRegex := regexp.MustCompile(`"(@device[^"]+)"`)
-
-	var currentDevice *AudioDevice
-
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-
-		// 检查是否是设备行
-		if matches := deviceRegex.FindStringSubmatch(line); len(matches) > 1 {
-			deviceName := matches[1]
-			device := AudioDevice{
-				Name:       deviceName,
-				DeviceType: "audio_input",
-			}
-			devices = append(devices, device)
-			currentDevice = &devices[len(devices)-1]
-			continue
-		}
-
-		// 检查是否是备用名称行
-		if currentDevice != nil && strings.Contains(line, "Alternative name") {
-			if altMatches := altNameRegex.FindStringSubmatch(line); len(altMatches) > 1 {
-				currentDevice.AlternateName = altMatches[1]
-			}
-			currentDevice = nil
-		}
-	}
-
-	// 根据设备名称判断是否为loopback设备
-	loopbackKeywords := []string{"混音", "Stereo Mix", "What U Hear", "Loopback", "Wave Out", "Speakers", "扬声器"}
-	for i := range devices {
-		nameLower := strings.ToLower(devices[i].Name)
-		for _, keyword := range loopbackKeywords {
-			if strings.Contains(nameLower, strings.ToLower(keyword)) {
-				devices[i].IsLoopback = true
-				devices[i].DeviceType = "audio_output"
-				break
-			}
-		}
-	}
-
-	return devices
-}
-
-// GetScreenList 获取屏幕列表
+// GetScreenList 获取屏幕列表（优先返回缓存数据）
 func (de *DeviceEnumerator) GetScreenList() ([]Device, error) {
+	de.mu.RLock()
+	if de.deviceCache != nil && len(de.deviceCache.Screens) > 0 {
+		screens := de.deviceCache.Screens
+		de.mu.RUnlock()
+		return screens, nil
+	}
+	de.mu.RUnlock()
+
 	return de.enumerateScreens()
 }
 
-// GetWindowList 获取窗口列表
+// GetWindowList 获取窗口列表（优先返回缓存数据）
 func (de *DeviceEnumerator) GetWindowList() ([]Device, error) {
+	de.mu.RLock()
+	if de.deviceCache != nil && len(de.deviceCache.Windows) > 0 {
+		windows := de.deviceCache.Windows
+		de.mu.RUnlock()
+		return windows, nil
+	}
+	de.mu.RUnlock()
+
 	return de.enumerateWindows()
 }
 
-// GetAudioInputList 获取音频输入设备列表
+// GetAudioInputList 获取音频输入设备列表（优先返回缓存数据）
 func (de *DeviceEnumerator) GetAudioInputList() ([]Device, error) {
+	de.mu.RLock()
+	if de.deviceCache != nil && len(de.deviceCache.AudioInputs) > 0 {
+		audioInputs := de.deviceCache.AudioInputs
+		de.mu.RUnlock()
+		return audioInputs, nil
+	}
+	de.mu.RUnlock()
+
 	audioInputs, _, err := de.enumerateAudioDevices()
 	if err != nil {
 		return nil, err
@@ -435,8 +406,16 @@ func (de *DeviceEnumerator) GetAudioInputList() ([]Device, error) {
 	return audioInputs, nil
 }
 
-// GetAudioOutputList 获取音频输出设备列表
+// GetAudioOutputList 获取音频输出设备列表（优先返回缓存数据）
 func (de *DeviceEnumerator) GetAudioOutputList() ([]Device, error) {
+	de.mu.RLock()
+	if de.deviceCache != nil && len(de.deviceCache.AudioOutputs) > 0 {
+		audioOutputs := de.deviceCache.AudioOutputs
+		de.mu.RUnlock()
+		return audioOutputs, nil
+	}
+	de.mu.RUnlock()
+
 	_, audioOutputs, err := de.enumerateAudioDevices()
 	if err != nil {
 		return nil, err

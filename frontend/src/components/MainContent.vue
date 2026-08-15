@@ -21,6 +21,7 @@ import { OpenFile, OpenFolder, GetHotkeyRegistrationErrors, ClearHotkeyRegistrat
 import VideoSettings from './VideoSettings.vue'
 import AudioSettings from './AudioSettings.vue'
 import { formatFileSize } from '../utils/format'
+import { EventsOn } from '../../wailsjs/runtime/runtime'
 
 const settingsStore = useSettingsStore()
 const message = useMessage()
@@ -29,6 +30,8 @@ const message = useMessage()
 const activeTab = ref('video')
 // 录制操作加载状态
 const isRecordingLoading = ref(false)
+// 面板显示状态（通过热键切换）
+const isPanelVisible = ref(true)
 
 // ==================== 录制完成提示状态 ====================
 
@@ -242,11 +245,16 @@ onMounted(async () => {
   } catch (error) {
     console.error('查询热键注册状态失败:', error)
   }
+
+  // 监听面板显示/隐藏热键事件
+  EventsOn('toggle-panel', () => {
+    isPanelVisible.value = !isPanelVisible.value
+  })
 })
 </script>
 
 <template>
-  <div class="main-layout">
+  <div v-show="isPanelVisible" class="main-layout">
     <!-- ==================== 顶部标题栏 ==================== -->
     <header class="top-bar">
       <!-- 左侧：标题 + 录制状态标签 -->

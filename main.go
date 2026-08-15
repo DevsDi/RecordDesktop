@@ -20,13 +20,26 @@ import (
 func checkSingleInstance() bool {
 	mutexName, _ := windows.UTF16PtrFromString("Global\\RecordDesktop_Mutex")
 	handle, err := windows.CreateMutex(nil, false, mutexName)
+
+	// err == nil 表示成功创建互斥体，可以运行
+	if err == nil {
+		if handle != 0 {
+			runtime.KeepAlive(handle) // 防止被 GC 回收
+		}
+		return true
+	}
+
+	// ERROR_ALREADY_EXISTS 表示已有实例在运行
 	if err == windows.ERROR_ALREADY_EXISTS {
-		return false // 已有实例在运行
+		return false
 	}
+
+	// 其他错误（如权限错误）记录日志，但不阻止启动
+	println("警告: CreateMutex 返回非致命错误:", err.Error())
 	if handle != 0 {
-		runtime.KeepAlive(handle) // 防止被 GC 回收
+		runtime.KeepAlive(handle)
 	}
-	return err == nil
+	return true // 允许运行，不阻止启动
 }
 
 // activateExistingWindow 激活已有的应用窗口
@@ -36,6 +49,20 @@ func activateExistingWindow() {
 		win.ShowWindow(hwnd, win.SW_RESTORE) // 如果最小化则恢复
 		win.SetForegroundWindow(hwnd)        // 提到前台
 	}
+}
+
+// showErrorMessageBox 显示错误消息对话框
+// title: 对话框标题
+// message: 错误消息内容
+func showErrorMessageBox(title, message string) {
+	user32 := syscall.NewLazyDLL("user32.dll")
+	proc := user32.NewProc("MessageBoxW")
+	proc.Call(
+		0,
+		uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr(message))),
+		uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr(title))),
+		0x10, // MB_ICONERROR
+	)
 }
 
 //go:embed all:frontend/dist
@@ -55,14 +82,7 @@ func main() {
 	app, err := NewApp(appIcon)
 	if err != nil {
 		// E-01修复：NewApp()失败时，使用Windows MessageBox弹出错误对话框
-		user32 := syscall.NewLazyDLL("user32.dll")
-		proc := user32.NewProc("MessageBoxW")
-		proc.Call(
-			0,
-			uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr(err.Error()))),
-			uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("RecordDesktop 启动失败"))),
-			0x10, // MB_ICONERROR
-		)
+		showErrorMessageBox("RecordDesktop 启动失败", err.Error())
 		return
 	}
 
@@ -86,6 +106,6 @@ func main() {
 	})
 
 	if err != nil {
-		println("Error:", err.Error())
+		showErrorMessageBox("RecordDesktop 运行错误", err.Error())
 	}
 }
