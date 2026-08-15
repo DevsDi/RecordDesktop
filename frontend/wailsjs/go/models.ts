@@ -110,71 +110,6 @@ export namespace ffmpeg {
 
 }
 
-export namespace main {
-	
-	export class HealthCheckResponse {
-	    status: string;
-	    ffmpegOk: boolean;
-	    diskSpaceMb: number;
-	    recordingState: string;
-	    error?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new HealthCheckResponse(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.status = source["status"];
-	        this.ffmpegOk = source["ffmpegOk"];
-	        this.diskSpaceMb = source["diskSpaceMb"];
-	        this.recordingState = source["recordingState"];
-	        this.error = source["error"];
-	    }
-	}
-	export class HotkeyErrorInfo {
-	    action: string;
-	    hotkey: string;
-	    error: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new HotkeyErrorInfo(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.action = source["action"];
-	        this.hotkey = source["hotkey"];
-	        this.error = source["error"];
-	    }
-	}
-	export class RecordingRequest {
-	    fps: number;
-	    format: string;
-	    screenDevice: string;
-	    audioInput: string;
-	    audioOutput: string;
-	    captureMode: string;
-	    windowTitle: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new RecordingRequest(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.fps = source["fps"];
-	        this.format = source["format"];
-	        this.screenDevice = source["screenDevice"];
-	        this.audioInput = source["audioInput"];
-	        this.audioOutput = source["audioOutput"];
-	        this.captureMode = source["captureMode"];
-	        this.windowTitle = source["windowTitle"];
-	    }
-	}
-
-}
-
 export namespace recording {
 	
 	export class OutputFileInfo {
@@ -268,6 +203,71 @@ export namespace recording {
 		    }
 		    return a;
 		}
+	}
+
+}
+
+export namespace service {
+	
+	export class HealthCheckResponse {
+	    status: string;
+	    ffmpegOk: boolean;
+	    diskSpaceMb: number;
+	    recordingState: string;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HealthCheckResponse(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.ffmpegOk = source["ffmpegOk"];
+	        this.diskSpaceMb = source["diskSpaceMb"];
+	        this.recordingState = source["recordingState"];
+	        this.error = source["error"];
+	    }
+	}
+	export class HotkeyErrorInfo {
+	    action: string;
+	    hotkey: string;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HotkeyErrorInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.action = source["action"];
+	        this.hotkey = source["hotkey"];
+	        this.error = source["error"];
+	    }
+	}
+	export class RecordingRequest {
+	    fps: number;
+	    format: string;
+	    screenDevice: string;
+	    audioInput: string;
+	    audioOutput: string;
+	    captureMode: string;
+	    windowTitle: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RecordingRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.fps = source["fps"];
+	        this.format = source["format"];
+	        this.screenDevice = source["screenDevice"];
+	        this.audioInput = source["audioInput"];
+	        this.audioOutput = source["audioOutput"];
+	        this.captureMode = source["captureMode"];
+	        this.windowTitle = source["windowTitle"];
+	    }
 	}
 
 }
