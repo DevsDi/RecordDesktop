@@ -46,6 +46,9 @@ type FormatConfig struct {
 
 	// Core Audio API 参数
 	UseCoreAudio bool // 是否使用 Core Audio API 捕获音频（由外部 pipe 输入，不使用 FFmpeg 内置音频捕获）
+
+	// 虚拟机环境标记
+	IsVirtualMachine bool // 是否运行在虚拟机中（虚拟机中WASAPI不工作，降级为dshow）
 }
 
 // BuildFFmpegArgs 构建FFmpeg命令行参数
@@ -68,7 +71,8 @@ func (c *FormatConfig) BuildFFmpegArgs() []string {
 		// 系统音频输入（loopback）
 		if c.AudioDevice != "" && c.AudioDevice != "enabled" {
 			// 使用 WASAPI loopback 或 dshow
-			if c.UseWASAPI || c.AudioDevice == "default" {
+			// 虚拟机环境中WASAPI不工作，强制降级为dshow
+			if c.UseWASAPI && !c.IsVirtualMachine {
 				// WASAPI loopback 捕获系统音频输出
 				args = append(args,
 					"-f", "wasapi",
@@ -78,11 +82,14 @@ func (c *FormatConfig) BuildFFmpegArgs() []string {
 			} else {
 				// 回退到 dshow
 				sanitizedDevice := SanitizeDeviceName(c.AudioDevice)
-				args = append(args,
-					"-f", "dshow", // DirectShow音频捕获
-					"-i", fmt.Sprintf("audio=%s", sanitizedDevice),
-				)
-				hasSystemAudio = true
+				// 跳过无效的设备名（如 "default"），虚拟机中没有该设备
+				if sanitizedDevice != "" && sanitizedDevice != "default" {
+					args = append(args,
+						"-f", "dshow", // DirectShow音频捕获
+						"-i", fmt.Sprintf("audio=%s", sanitizedDevice),
+					)
+					hasSystemAudio = true
+				}
 			}
 		}
 

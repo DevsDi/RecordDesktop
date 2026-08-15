@@ -332,6 +332,25 @@ func (d *Detector) GetRecommendedEncoder() (*EncoderInfo, error) {
 	return nil, fmt.Errorf("未找到可用的视频编码器，请确认ffmpeg已正确安装")
 }
 
+// IsVirtualMachine 检测是否运行在虚拟机中
+// 通过GPU信息判断：VMware/VirtualBox/Hyper-V等虚拟化平台的GPU驱动通常包含特定关键字
+func (d *Detector) IsVirtualMachine() bool {
+	gpuInfo := detectGPUInfo()
+	gpuLower := strings.ToLower(gpuInfo)
+
+	vmKeywords := []string{
+		"vmware", "virtualbox", "vbox", "hyper-v", "virtual",
+		"microsoft basic display", "microsoft remote display",
+	}
+
+	for _, keyword := range vmKeywords {
+		if strings.Contains(gpuLower, keyword) {
+			return true
+		}
+	}
+	return false
+}
+
 // ClearCache 清除编码器缓存，强制重新检测
 func (d *Detector) ClearCache() {
 	d.mu.Lock()

@@ -64,6 +64,7 @@ type FFmpegProcess struct {
 	stderrCtx   context.Context     // PE-03: readStderr goroutine的context
 	stderrCancel context.CancelFunc // PE-03: 取消readStderr goroutine
 	lastStderrLines []string        // 保存最后的stderr输出，用于错误诊断
+	stderrReceived  chan struct{}    // 第一次收到stderr输出时关闭，用于启动超时检测
 }
 
 // NewFFmpegProcess 创建新的FFmpeg进程管理器
@@ -209,6 +210,7 @@ func (p *FFmpegProcess) Start(args []string) error {
 	p.pauseDuration = 0
 	p.stderrCtx = stderrCtx
 	p.stderrCancel = stderrCancel
+	p.stderrReceived = make(chan struct{}) // 初始化启动检测通道
 	p.mu.Unlock()
 
 	// 启动进程
@@ -224,6 +226,20 @@ func (p *FFmpegProcess) Start(args []string) error {
 
 	// 启动stderr读取goroutine
 	go p.readStderr()
+
+	// 启动后监控是否真正开始输出
+	go func() {
+		// 等待第一次 stderr 输出，最多等待10秒
+		select {
+		case <-p.stderrReceived:
+			// 收到 stderr 输出，FFmpeg 正常运行
+			return
+		case <-time.After(10 * time.Second):
+			// 10秒无输出，判定为卡死
+			log.Printf("[FFmpeg] 启动超时：10秒内未收到任何输出，可能卡在初始化")
+			p.ForceKill()
+		}
+	}()
 
 	// 启动进程监控goroutine
 	go p.monitorProcess()
@@ -244,6 +260,7 @@ func (p *FFmpegProcess) readStderr() {
 	}
 
 	buf := make([]byte, 4096)
+	stderrSignaled := false // 是否已通知stderrReceived
 	for {
 		select {
 		case <-ctx.Done():
@@ -255,6 +272,13 @@ func (p *FFmpegProcess) readStderr() {
 		n, err := pipe.Read(buf)
 		if n > 0 {
 			text := string(buf[:n])
+
+			// 第一次收到stderr输出时，通知启动超时检测
+			if !stderrSignaled {
+				stderrSignaled = true
+				p.closeStderrReceived()
+			}
+
 			// 记录FFmpeg stderr输出用于调试
 			log.Printf("[FFmpeg stderr] %s", text)
 
@@ -281,30 +305,31 @@ func (p *FFmpegProcess) readStderr() {
 }
 
 // monitorProcess 监控进程退出
-// 通过 waitOnce 确保 cmd.Wait() 只被调用一次，结果通过 waitDone 通道通知其他等待方
+// 通过 waitOnce 确保 waitDone 通道只关闭一次，结果通过 waitDone 通道通知其他等待方
 func (p *FFmpegProcess) monitorProcess() {
 	p.mu.RLock()
 	cmd := p.cmd
 	p.mu.RUnlock()
 
 	if cmd == nil {
+		p.closeWaitDone()
 		return
 	}
 
-	// 使用 waitOnce 确保 cmd.Wait() 只被调用一次
-	// cmd.Wait() 被多次调用会导致 panic 或永远阻塞
-	p.waitOnce.Do(func() {
-		p.waitErr = cmd.Wait()
-		close(p.waitDone) // 通知所有等待方进程已退出
+	// cmd.Wait() 必须被调用一次（Go 的要求：每个成功启动的 Cmd 只能 Wait 一次）
+	// 即使 ForceKill 已关闭 waitDone，此处仍需调用 cmd.Wait() 以回收进程资源
+	p.waitErr = cmd.Wait()
 
-		// 关闭 stderr 管道，使 readStderr goroutine 中的 pipe.Read() 退出阻塞
-		p.mu.Lock()
-		if p.stderrPipe != nil {
-			p.stderrPipe.Close()
-			p.stderrPipe = nil
-		}
-		p.mu.Unlock()
-	})
+	// 安全关闭 waitDone 通道，使用 waitOnce 防止与 ForceKill 重复关闭
+	p.closeWaitDone()
+
+	// 关闭 stderr 管道，使 readStderr goroutine 中的 pipe.Read() 退出阻塞
+	p.mu.Lock()
+	if p.stderrPipe != nil {
+		p.stderrPipe.Close()
+		p.stderrPipe = nil
+	}
+	p.mu.Unlock()
 
 	p.mu.RLock()
 	currentState := p.state
@@ -409,13 +434,25 @@ func (p *FFmpegProcess) Stop() error {
 	// 通过stdin发送'q'命令让FFmpeg优雅退出
 	// FFmpeg会完成当前帧的写入后退出，确保MP4文件完整
 	if stdinPipe != nil {
-		_, err := stdinPipe.Write([]byte("q\n"))
-		if err != nil {
-			log.Printf("[FFmpeg] 发送'q'命令失败: %v，尝试强制终止", err)
+		writeDone := make(chan error, 1)
+		go func() {
+			_, err := stdinPipe.Write([]byte("q\n"))
+			writeDone <- err
+		}()
+
+		select {
+		case err := <-writeDone:
+			if err != nil {
+				log.Printf("[FFmpeg] 发送'q'命令失败: %v，尝试强制终止", err)
+				return p.ForceKill()
+			}
+			// 关闭stdin管道
+			stdinPipe.Close()
+		case <-time.After(3 * time.Second):
+			log.Printf("[FFmpeg] 发送'q'命令超时，尝试强制终止")
+			stdinPipe.Close()
 			return p.ForceKill()
 		}
-		// 关闭stdin管道
-		stdinPipe.Close()
 	} else {
 		// 没有stdin管道，强制终止
 		return p.ForceKill()
@@ -444,6 +481,8 @@ func (p *FFmpegProcess) ForceKill() error {
 	p.mu.Unlock()
 
 	if cmd == nil || cmd.Process == nil {
+		// 确保关闭 waitDone 通道，避免状态永远卡在"停止中"
+		p.closeWaitDone()
 		return fmt.Errorf("进程不存在")
 	}
 
@@ -466,6 +505,8 @@ func (p *FFmpegProcess) ForceKill() error {
 		// 尝试直接kill
 		err = cmd.Process.Kill()
 		if err != nil {
+			// 即使 kill 失败，也要确保 waitDone 关闭，避免状态永远卡在"停止中"
+			p.closeWaitDone()
 			return fmt.Errorf("强制终止进程失败: %w", err)
 		}
 	}
@@ -473,6 +514,23 @@ func (p *FFmpegProcess) ForceKill() error {
 	// 不在此处设置 StateStopped，由 monitorProcess 在 cmd.Wait() 返回后统一处理状态变更
 	// 避免 setState(StateStopped) 被重复调用
 	return nil
+}
+
+// closeWaitDone 安全关闭 waitDone 通道，通过 waitOnce 确保只关闭一次
+func (p *FFmpegProcess) closeWaitDone() {
+	p.waitOnce.Do(func() {
+		close(p.waitDone)
+	})
+}
+
+// closeStderrReceived 安全关闭 stderrReceived 通道，通知启动超时检测 FFmpeg 已正常输出
+func (p *FFmpegProcess) closeStderrReceived() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stderrReceived != nil {
+		close(p.stderrReceived)
+		p.stderrReceived = nil // 防止重复关闭
+	}
 }
 
 // GetWaitError 获取进程退出时的错误信息
@@ -510,6 +568,7 @@ func (p *FFmpegProcess) Reset() error {
 	p.stderrCtx = nil
 	p.stderrCancel = nil
 	p.lastStderrLines = nil          // 清除上次的stderr输出
+	p.stderrReceived = nil           // 清除启动检测通道
 	p.mu.Unlock()
 
 	p.setState(StateIdle)

@@ -2,6 +2,10 @@ package main
 
 import (
 	"embed"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"unsafe"
@@ -69,6 +73,22 @@ func showErrorMessageBox(title, message string) {
 var assets embed.FS
 
 func main() {
+	// 初始化日志文件（同时输出到文件和控制台）
+	exePath, _ := os.Executable()
+	exeDir := filepath.Dir(exePath)
+	logDir := filepath.Join(exeDir, "logs")
+	os.MkdirAll(logDir, 0755)
+	logFile, err := os.OpenFile(
+		filepath.Join(logDir, "recorddesktop.log"),
+		os.O_CREATE|os.O_WRONLY|os.O_TRUNC,
+		0644,
+	)
+	if err == nil {
+		log.SetOutput(io.MultiWriter(os.Stdout, logFile))
+		defer logFile.Close()
+	}
+	log.Println("[应用] 日志文件已初始化:", filepath.Join(logDir, "recorddesktop.log"))
+
 	// 单实例检查
 	if !checkSingleInstance() {
 		activateExistingWindow()

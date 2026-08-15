@@ -58,6 +58,11 @@ func (s *EncoderService) CheckFFmpeg() (*ffmpeg.FFmpegInfo, error) {
 	return ffmpeg.CheckFFmpeg()
 }
 
+// IsVirtualMachine 检测是否运行在虚拟机中
+func (s *EncoderService) IsVirtualMachine() bool {
+	return s.detector.IsVirtualMachine()
+}
+
 // ResolveEncoderWithFallback 解析编码器并处理GPU降级（P16）
 // 当用户选择硬件编码器但不可用时，自动降级到软件编码器，并通过事件通知前端
 func (s *EncoderService) ResolveEncoderWithFallback(encoderName string) (string, error) {

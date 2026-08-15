@@ -100,6 +100,9 @@ type RecordingConfig struct {
 
 	// Core Audio API 参数
 	UseCoreAudio bool // 是否使用 Core Audio API 捕获音频
+
+	// 虚拟机环境标记
+	IsVirtualMachine bool // 是否运行在虚拟机中（虚拟机中WASAPI不工作，降级为dshow）
 }
 
 // ToFormatConfig 转换为FormatConfig
@@ -136,6 +139,7 @@ func (c *RecordingConfig) ToFormatConfig() *FormatConfig {
 		AudioChannels:   c.AudioChannels,
 		UseWASAPI:       true, // 默认使用 WASAPI loopback 捕获系统音频
 		UseCoreAudio:    c.UseCoreAudio,
+		IsVirtualMachine: c.IsVirtualMachine,
 	}
 }
 

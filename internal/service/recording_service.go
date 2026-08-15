@@ -211,9 +211,18 @@ func (s *RecordingService) StartRecording(req RecordingRequest) error {
 	// 需求：移除用户音视频设置，自动检测硬件，按最高质量录制
 	// 自动配置优先级：自动检测 > 用户设置
 	autoConfig, autoConfigErr := s.GetAutoRecordingConfig()
+
+	// 虚拟机环境检测（独立于自动配置，始终执行）
+	isVM := s.encoderSvc.IsVirtualMachine()
+
 	if autoConfigErr != nil {
 		log.Printf("[录制] 自动配置检测失败: %v，使用用户设置", autoConfigErr)
 	} else if autoConfig != nil {
+		// 虚拟机环境：强制使用软件编码器libx264，避免硬件编码器在虚拟机中不可用
+		if isVM {
+			log.Printf("[录制] 检测到虚拟机环境，强制使用软件编码器 libx264")
+			autoConfig.Encoder = "libx264"
+		}
 		// 覆盖分辨率
 		if autoConfig.Width > 0 {
 			screenWidth = autoConfig.Width
@@ -225,9 +234,12 @@ func (s *RecordingService) StartRecording(req RecordingRequest) error {
 		if autoConfig.FPS > 0 {
 			fps = autoConfig.FPS
 		}
-		// 覆盖编码器
+		// 覆盖编码器（带验证降级）
 		if autoConfig.Encoder != "" {
-			resolvedEncoder = autoConfig.Encoder
+			fallbackEncoder, fbErr := s.encoderSvc.ResolveEncoderWithFallback(autoConfig.Encoder)
+			if fbErr == nil {
+				resolvedEncoder = fallbackEncoder
+			}
 		}
 		// 覆盖视频码率
 		if autoConfig.Bitrate != "" {
@@ -292,6 +304,7 @@ func (s *RecordingService) StartRecording(req RecordingRequest) error {
 		WindowTitle:       req.WindowTitle,
 		AudioSampleRate:   audioSettings.SampleRate,
 		AudioChannels:     audioSettings.Channels,
+		IsVirtualMachine:  isVM,
 	}
 
 	// Core Audio API 检测：当系统音频设备为 "core_audio" 时，使用 Core Audio API 独立捕获系统音频
